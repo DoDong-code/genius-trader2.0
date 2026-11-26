@@ -397,14 +397,16 @@
         if (isToday && hasEst) {
           // 今日格 = 实时估算（与顶部「当日」汇总同源同步）；官方净值晚间公布后仍以估算口径为准
           var estVal = pnl.mode === 'amount' ? fmtMoney(est.profit, true) : (est.rate != null ? fmtRate(est.rate, true) : '—');
+          var selCls = (pnl.detailSel && pnl.detailSel.kind === 'day' && pnl.detailSel.from === iso) ? ' selected' : '';
           cells.push(
-            '<div class="pnl-cal-cell ' + (est.profit > 0 ? 'gain' : est.profit < 0 ? 'loss' : 'flat') + ' today clickable" data-pnl-day="' + iso + '">' +
+            '<div class="pnl-cal-cell ' + (est.profit > 0 ? 'gain' : est.profit < 0 ? 'loss' : 'flat') + ' today clickable' + selCls + '" data-pnl-day="' + iso + '">' +
               '<span class="pnl-cal-day">今<i class="pnl-cal-est-tag">估</i></span>' +
               '<span class="pnl-cal-val">' + esc(estVal) + '</span>' +
             '</div>');
           continue;
         }
-        var cls = calCellClass(p) + (isToday ? ' today' : '') + (p ? ' clickable' : '');
+        var cls = calCellClass(p) + (isToday ? ' today' : '') + (p ? ' clickable' : '') +
+          (p && pnl.detailSel && pnl.detailSel.kind === 'day' && pnl.detailSel.from === iso ? ' selected' : '');
         var dataAttr = p ? ' data-pnl-day="' + iso + '"' : '';
         cells.push(
           '<div class="' + cls + '"' + dataAttr + '>' +
@@ -425,7 +427,9 @@
         var agg2 = monthAgg(y2, mm);
         var has = agg2.count > 0;
         var v2 = pnl.mode === 'amount' ? fmtMoney(agg2.profit, true) : (agg2.rate != null ? fmtRate(agg2.rate, true) : '—');
-        var cls2 = has ? calCellClass({ profit: agg2.profit, rate: agg2.rate }) + ' clickable' : 'pnl-cal-cell empty';
+        var cls2 = has ? calCellClass({ profit: agg2.profit, rate: agg2.rate }) + ' clickable' +
+          (pnl.detailSel && pnl.detailSel.kind === 'month' && pnl.detailSel.from.slice(0, 7) === y2 + '-' + String(mm + 1).padStart(2, '0') ? ' selected' : '')
+          : 'pnl-cal-cell empty';
         var attr2 = has ? ' data-pnl-month="' + y2 + '-' + String(mm + 1).padStart(2, '0') + '"' : '';
         cells2.push('<div class="' + cls2 + '"' + attr2 + '><span class="pnl-cal-day">' + (mm + 1) + '月</span>' +
           '<span class="pnl-cal-val">' + (has ? esc(v2) : '') + '</span></div>');
@@ -439,7 +443,9 @@
       var cells3 = years.map(function (yy) {
         var agg3 = yearAgg(yy);
         var v3 = pnl.mode === 'amount' ? fmtMoney(agg3.profit, true) : (agg3.rate != null ? fmtRate(agg3.rate, true) : '—');
-        return '<div class="' + calCellClass({ profit: agg3.profit, rate: agg3.rate }) + ' clickable" data-pnl-year="' + yy + '"><span class="pnl-cal-day">' + yy + '年</span>' +
+        return '<div class="' + calCellClass({ profit: agg3.profit, rate: agg3.rate }) + ' clickable' +
+          (agg3.count && pnl.detailSel && pnl.detailSel.kind === 'year' && pnl.detailSel.from.slice(0, 4) === yy ? ' selected' : '') +
+          '" data-pnl-year="' + yy + '"><span class="pnl-cal-day">' + yy + '年</span>' +
           '<span class="pnl-cal-val">' + esc(agg3.count ? v3 : '') + '</span></div>';
       });
       body = '<div class="pnl-cal-grid pnl-cal-grid-months">' + (cells3.join('') || '<div class="pnl-trend-empty">暂无数据</div>') + '</div>';
@@ -548,11 +554,40 @@
     return head + inner;
   }
 
+  function sameSel(a, b) {
+    return Boolean(a && b && a.kind === b.kind && a.from === b.from && a.to === b.to);
+  }
+  // 只更新日历格选中态（不重绘整段，消除点击闪烁）
+  function updateCalendarSelection() {
+    if (!backdrop) return;
+    var sel = pnl.detailSel;
+    backdrop.querySelectorAll('[data-pnl-day],[data-pnl-month],[data-pnl-year]').forEach(function (c) {
+      var on = false;
+      if (sel) {
+        if (c.hasAttribute('data-pnl-day')) on = sel.kind === 'day' && c.getAttribute('data-pnl-day') === sel.from;
+        else if (c.hasAttribute('data-pnl-month')) on = sel.kind === 'month' && c.getAttribute('data-pnl-month') === sel.from.slice(0, 7);
+        else if (c.hasAttribute('data-pnl-year')) on = sel.kind === 'year' && c.getAttribute('data-pnl-year') === sel.from.slice(0, 4);
+      }
+      c.classList.toggle('selected', on);
+    });
+  }
+  // 只重绘明细区
+  function updateDetailSection() {
+    var el = document.getElementById('pnl-detail-sec');
+    if (el) el.innerHTML = renderDetail();
+  }
+
   function selectDetail(sel) {
+    // 重复点击同一格：只补选中态，不发请求不重绘（消除闪烁）
+    if (sameSel(pnl.detailSel, sel) && (pnl.detailData || pnl.detailLoading)) {
+      updateCalendarSelection();
+      return;
+    }
     pnl.detailSel = sel;
     pnl.detailData = null;
     pnl.detailError = null;
     pnl.detailLoading = false;
+    updateCalendarSelection();
     if (sel.isTodayEst) {
       // 今日：与持仓列表同一估算口径，本地直接构建（不请求服务端官方净值，保证与「当日」同步）
       var funds = todayTopFunds().sort(function (a, b) { return b.profit - a.profit; });
@@ -561,19 +596,19 @@
         total: Math.round(funds.reduce(function (s, f) { return s + f.profit; }, 0) * 100) / 100,
         rate: null
       };
-      renderBody();
+      updateDetailSection();
       return;
     }
     pnl.detailLoading = true;
-    renderBody();
+    updateDetailSection();
     fetchPnlDetail(sel.from, sel.to).then(function (json) {
       pnl.detailData = json;
       pnl.detailLoading = false;
-      if (backdrop) renderBody();
+      if (backdrop && sameSel(pnl.detailSel, sel)) updateDetailSection();
     }).catch(function (err) {
       pnl.detailLoading = false;
       pnl.detailError = (err && err.code === 'AUTH') ? '请先登录后再查看盈亏明细' : ((err && err.message) || '盈亏明细加载失败');
-      if (backdrop) renderBody();
+      if (backdrop && sameSel(pnl.detailSel, sel)) updateDetailSection();
     });
   }
 
@@ -626,7 +661,13 @@
     if (!body) return;
     var label = document.getElementById('pnl-cal-label');
     if (label) label.textContent = calLabel();
-    body.innerHTML = renderTrend() + '<div class="pnl-divider"></div>' + renderCalendar() + '<div class="pnl-divider"></div>' + renderDetail();
+    // 分区容器：日历点击只更新选中态 + 明细区（局部更新，避免整段重绘闪烁）
+    body.innerHTML =
+      '<div id="pnl-trend-sec">' + renderTrend() + '</div>' +
+      '<div class="pnl-divider"></div>' +
+      '<div id="pnl-cal-sec">' + renderCalendar() + '</div>' +
+      '<div class="pnl-divider"></div>' +
+      '<div id="pnl-detail-sec">' + renderDetail() + '</div>';
     bindTrendHover();
 
     var sum = periodSummary();

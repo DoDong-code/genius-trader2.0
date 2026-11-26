@@ -2178,15 +2178,14 @@ body.drawer-open{overflow:hidden}.drawer-backdrop{overscroll-behavior:contain}.d
 .pnl-period-tabs{display:flex;gap:4px;background:#f0f0f2;border-radius:11px;padding:4px;margin:12px 0 14px}
 .pnl-period-tab{flex:1;border:0;background:transparent;color:#6e6e73;font:inherit;font-size:13px;font-weight:600;padding:7px 0;border-radius:8px;cursor:pointer}
 .pnl-period-tab.active{background:#fff;color:#1d1d1f;box-shadow:0 1px 4px rgba(0,0,0,.1)}
-.pnl-summary{display:flex;align-items:center;justify-content:space-between;background:linear-gradient(135deg,#4f7df9,#6a5cf0);border-radius:18px;padding:20px 22px;color:#fff;margin-bottom:6px}
-.pnl-summary-label{display:block;font-size:12px;opacity:.85;margin-bottom:8px}
+/* 2026-11-26：金额卡片改白色卡片（与外部 UI 统一），不再用渐变紫蓝 */
+.pnl-summary{display:flex;align-items:center;justify-content:space-between;background:#fff;border:1px solid rgba(0,0,0,.08);border-radius:18px;padding:20px 22px;margin-bottom:6px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+.pnl-summary-label{display:block;font-size:12px;color:#86868b;margin-bottom:8px}
 .pnl-summary-value{font-size:32px;font-weight:650;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-.pnl-summary-value.positive{color:#ffd7d3!important}
-.pnl-summary-value.negative{color:#c9f7dd!important}
-.pnl-summary-rate{display:block;font-size:13px;opacity:.9;margin-top:6px;font-variant-numeric:tabular-nums}
-.pnl-summary-asof{display:block;font-size:11px;opacity:.75;margin-top:8px}
-.pnl-mode-toggle{border:1px solid rgba(255,255,255,.5);background:rgba(255,255,255,.14);color:#fff;border-radius:999px;padding:7px 13px;font:inherit;font-size:12px;cursor:pointer}
-.pnl-mode-toggle:hover{background:rgba(255,255,255,.24)}
+.pnl-summary-rate{display:block;font-size:13px;color:#6e6e73;margin-top:6px;font-variant-numeric:tabular-nums}
+.pnl-summary-asof{display:block;font-size:11px;color:#a1a1a6;margin-top:8px}
+.pnl-mode-toggle{border:1px solid rgba(0,0,0,.12);background:#f5f5f7;color:#0071e3;border-radius:999px;padding:7px 13px;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.pnl-mode-toggle:hover{background:#ececee}
 .pnl-divider{height:1px;background:rgba(0,0,0,.08);margin:26px 0}
 .pnl-section-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:14px}
 .pnl-section-title{font-size:16px;font-weight:650;color:#1d1d1f;border-left:4px solid #4f7df9;padding-left:9px}
@@ -2261,3 +2260,7 @@ body.drawer-open{overflow:hidden}.drawer-backdrop{overscroll-behavior:contain}.d
 .pnl-cal-est-tag{font-style:normal;font-size:9px;color:#86868b;border:1px solid #c7c7cc;border-radius:4px;padding:0 3px;margin-left:3px;vertical-align:1px}
 .pnl-detail-clear{border:0;background:#f0f0f2;color:#0071e3;border-radius:999px;padding:5px 12px;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
 .pnl-detail-sub{font-size:11px;color:#a1a1a6;margin:-8px 0 10px}
+
+/* ───────────── 2026-11-26 三轮：日历选中态 + 金额卡片白卡化 ───────────── */
+.pnl-cal-cell.selected{box-shadow:0 0 0 2px #0071e3}
+.pnl-cal-cell.selected:hover{outline-color:#0071e3}

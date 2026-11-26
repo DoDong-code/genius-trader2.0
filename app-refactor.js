@@ -1500,6 +1500,32 @@
     }
   });
 
+  // 第三方同步时间显示（2026-11-26 修复 8 小时时差）：
+  // 生产库 updated_at 为 TIMESTAMPTZ → JSON 序列化为带 Z 的 UTC ISO 串；本地 SQLite 为无时区 UTC 串。
+  // 两者统一按 UTC 解析为 epoch，再渲染成北京时间（Asia/Shanghai），与 mp1 formatShanghaiTime 同规则。
+  // 禁止直接字符串切片当本地时间用。
+  function fmtSyncTime(input) {
+    if (!input) return '—';
+    let ts;
+    if (input instanceof Date) ts = input.getTime();
+    else if (typeof input === 'number') ts = input;
+    else {
+      let s = String(input).trim();
+      if (!s) return '—';
+      // 无时区标记的 UTC 串（"2026-11-26 06:54:03"）→ 按 UTC 解析，避免被浏览器当本地时间
+      if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?/.test(s) && !/[Zz]$|[+-]\d{2}:?\d{2}$/.test(s)) {
+        s = s.replace(' ', 'T') + 'Z';
+      }
+      ts = new Date(s).getTime();
+    }
+    if (!Number.isFinite(ts)) return '—';
+    const d = new Date(ts);
+    const sh = new Date(d.getTime() + d.getTimezoneOffset() * 60000 + 8 * 3600000);
+    const pad = n => String(n).padStart(2, '0');
+    return sh.getFullYear() + '-' + pad(sh.getMonth() + 1) + '-' + pad(sh.getDate()) +
+      ' ' + pad(sh.getHours()) + ':' + pad(sh.getMinutes()) + ':' + pad(sh.getSeconds());
+  }
+
   function applyProviderStatus() {
     const yjb = providerStatusCache.yangjibao;
     const yjbConnected = Boolean(yjb && yjb.logged_in);
@@ -1511,7 +1537,7 @@
     if (yjbConnectedArea) {
       yjbConnectedArea.style.display = yjbConnected ? 'block' : 'none';
       const last = yjbConnectedArea.querySelector('#yjb-last-sync');
-      if (last) last.textContent = yjb && yjb.last_sync_at ? String(yjb.last_sync_at).replace('T', ' ').slice(0, 19) : '—';
+      if (last) last.textContent = yjb && yjb.last_sync_at ? fmtSyncTime(yjb.last_sync_at) : '—';
     }
 
     const xbyj = providerStatusCache.xiaobeiyangji;
@@ -1524,7 +1550,7 @@
     if (xbyjConnectedArea) {
       xbyjConnectedArea.style.display = xbyjConnected ? 'block' : 'none';
       const last = xbyjConnectedArea.querySelector('#xbyj-last-sync');
-      if (last) last.textContent = xbyj && xbyj.last_sync_at ? String(xbyj.last_sync_at).replace('T', ' ').slice(0, 19) : '—';
+      if (last) last.textContent = xbyj && xbyj.last_sync_at ? fmtSyncTime(xbyj.last_sync_at) : '—';
     }
   }
 
