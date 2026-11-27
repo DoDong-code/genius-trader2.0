@@ -222,7 +222,7 @@
       else if (costPrice < minimum) costHint = '（低于当前区间）';
       costLine = `
         <line x1="${padding}" y1="${costY.toFixed(2)}" x2="${width - padding}" y2="${costY.toFixed(2)}"
-          stroke="#0071e3" stroke-width="1.5" stroke-dasharray="5,4" opacity="0.8"
+          stroke="#1764ff" stroke-width="1.5" stroke-dasharray="5,4" opacity="0.8"
           vector-effect="non-scaling-stroke"></line>`;
     }
 
@@ -232,7 +232,7 @@
       const nav = Number(history[t.index].nav);
       const x = padding + (t.index / (history.length - 1)) * (width - padding * 2);
       const y = padding + ((maximum - nav) / range) * (height - padding * 2);
-      const color = t.type === 'buy' ? '#ff3b30' : '#ff9500';
+      const color = t.type === 'buy' ? '#e62c3b' : '#ff9500';
       return `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="4" fill="${color}" stroke="#ffffff" stroke-width="1.5" vector-effect="non-scaling-stroke"></circle>`;
     }).join('');
 
@@ -323,7 +323,7 @@
     const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
     line.setAttribute('y1', '0');
     line.setAttribute('y2', String(height));
-    line.setAttribute('stroke', '#0071e3');
+    line.setAttribute('stroke', '#1764ff');
     line.setAttribute('stroke-width', '1');
     line.setAttribute('stroke-dasharray', '3,3');
     line.style.display = 'none';
@@ -331,7 +331,7 @@
 
     const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
     dot.setAttribute('r', '4.5');
-    dot.setAttribute('fill', '#0071e3');
+    dot.setAttribute('fill', '#1764ff');
     dot.setAttribute('stroke', '#ffffff');
     dot.setAttribute('stroke-width', '1.5');
     dot.style.display = 'none';
@@ -407,7 +407,7 @@
         </div>
         <div style="display: flex; justify-content: space-between; gap: 12px;">
           <span style="color: #86868b;">较期初:</span>
-          <b style="font-weight: 650; ${chgFromStart >= 0 ? 'color: #ff3b30 !important;' : 'color: #34a853 !important;'}">${chgFromStart >= 0 ? '+' : ''}${chgFromStart.toFixed(2)}%</b>
+          <b style="font-weight: 650; ${chgFromStart >= 0 ? 'color: #e62c3b !important;' : 'color: #0e9976 !important;'}">${chgFromStart >= 0 ? '+' : ''}${chgFromStart.toFixed(2)}%</b>
         </div>
       `;
     };
@@ -439,7 +439,7 @@
         </div>
         <div class="detail-chart-meta" style="width: 100%; margin-top: 10px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; color: #86868b; font-size: 11px;">
           <span>交易日 09:30</span>
-          <b style="color: #0071e3; font-weight: 500;">实时估值走势 (每分钟更新)</b>
+          <b style="color: #1764ff; font-weight: 500;">实时估值走势 (每分钟更新)</b>
           <span style="text-align: right;">15:00</span>
         </div>
       </div>
@@ -469,8 +469,8 @@
               margin-left: 8px;
               padding: 1px 5px;
               border-radius: 4px;
-              background: ${isPos ? 'rgba(255, 59, 48, 0.08)' : isNeg ? 'rgba(52, 168, 83, 0.08)' : 'rgba(0,0,0,0.05)'};
-              color: ${isPos ? '#ff3b30 !important' : isNeg ? '#34a853 !important' : '#86868b'};
+              background: ${isPos ? 'rgba(230, 44, 59, 0.08)' : isNeg ? 'rgba(14, 153, 118, 0.08)' : 'rgba(0,0,0,0.05)'};
+              color: ${isPos ? '#e62c3b !important' : isNeg ? '#0e9976 !important' : '#86868b'};
               font-variant-numeric: tabular-nums;
             `;
       badgeSpan.textContent = `${sign}${pctText}%`;
@@ -700,7 +700,7 @@
       const isSell = legacy ? String(item[1] || '').includes('减') : item?.type === 'sell';
       const date = legacy ? item[0] : item?.date;
       const label = legacy ? item[1] : (isSell ? '卖出' : '买入');
-      const investTag = (!legacy && item?.invest) ? '<span style="display:inline-block;background:#0071e3;color:#fff;border-radius:4px;font-size:10px;line-height:1;padding:2px 4px;margin-left:4px;vertical-align:middle;font-weight:600;">定</span>' : '';
+      const investTag = (!legacy && item?.invest) ? '<span style="display:inline-block;background:#1764ff;color:#fff;border-radius:4px;font-size:10px;line-height:1;padding:2px 4px;margin-left:4px;vertical-align:middle;font-weight:600;">定</span>' : '';
       const amount = legacy
         ? item[2]
         : `${isSell ? '−' : '+'}${money(Math.abs(Number(item?.amount) || 0))}`;
@@ -869,10 +869,10 @@
       '</div>',
       '<div class="holding-trade-fields" hidden>',
       '<div class="holding-quick-ratios" style="display:flex;align-items:center;gap:6px;margin:12px 0;flex-wrap:wrap;">',
-      '<button type="button" data-quick-ratio="0.25" style="background:#f5f5f7;color:#0071e3;border:none;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">1/4</button>',
-      '<button type="button" data-quick-ratio="0.3333333333333333" style="background:#f5f5f7;color:#0071e3;border:none;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">1/3</button>',
-      '<button type="button" data-quick-ratio="0.5" style="background:#f5f5f7;color:#0071e3;border:none;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">1/2</button>',
-      '<button type="button" data-quick-ratio="1" style="background:#f5f5f7;color:#0071e3;border:none;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">全部</button>',
+      '<button type="button" data-quick-ratio="0.25" style="background:#f5f5f7;color:#1764ff;border:none;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">1/4</button>',
+      '<button type="button" data-quick-ratio="0.3333333333333333" style="background:#f5f5f7;color:#1764ff;border:none;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">1/3</button>',
+      '<button type="button" data-quick-ratio="0.5" style="background:#f5f5f7;color:#1764ff;border:none;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">1/2</button>',
+      '<button type="button" data-quick-ratio="1" style="background:#f5f5f7;color:#1764ff;border:none;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">全部</button>',
       '</div>',
       '<div class="holding-edit-grid">',
       '<label><span data-trade-amount-label>买入金额</span><input name="trade-amount" type="number" min="0.01" step="0.01" value=""></label>',

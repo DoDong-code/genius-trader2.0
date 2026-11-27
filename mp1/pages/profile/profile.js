@@ -55,7 +55,7 @@ Page({
       title: '恢复备份',
       content: '恢复后当前服务器数据将被该时间点的数据覆盖，是否继续？',
       confirmText: '恢复',
-      confirmColor: '#0071e3',
+      confirmColor: '#1764ff',
       cancelText: '取消',
       success: (res) => {
         if (!res.confirm) return;
@@ -86,7 +86,7 @@ Page({
       title: '删除备份',
       content: '确定删除该备份快照吗？删除后不可恢复。',
       confirmText: '删除',
-      confirmColor: '#ff453a',
+      confirmColor: '#e62c3b',
       cancelText: '取消',
       success: (res) => {
         if (!res.confirm) return;
@@ -195,7 +195,7 @@ Page({
       title: '恢复本地',
       content: '将用最近云端备份覆盖当前本地数据？',
       confirmText: '恢复',
-      confirmColor: '#0071e3',
+      confirmColor: '#1764ff',
       success: (res) => {
         if (!res.confirm) return;
         this.setData({ restoringLocal: true });
@@ -304,7 +304,7 @@ Page({
       title: '退出登录',
       content: '退出前会自动同步最新数据，然后清空本机账户、持仓与第三方登录态（云端数据保留，重新登录可恢复）。',
       confirmText: '退出',
-      confirmColor: '#ff453a',
+      confirmColor: '#e62c3b',
       success: async (res) => {
         if (!res.confirm) return;
         wx.showLoading({ title: '正在退出...', mask: true });

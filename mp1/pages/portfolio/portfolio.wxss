@@ -60,8 +60,8 @@
   width: 10rpx;
   height: 10rpx;
   border-radius: 50%;
-  background-color: #34a853;
-  box-shadow: 0 0 8rpx rgba(52, 168, 83, 0.4);
+  background-color: #0e9976;
+  box-shadow: 0 0 8rpx rgba(14, 153, 118, 0.4);
 }
 
 .clock-date {
@@ -469,8 +469,8 @@
   white-space: nowrap;
 }
 .estimate-source-pill.on {
-  background-color: rgba(0, 113, 227, 0.10);
-  color: #0071e3;
+  background-color: rgba(22, 100, 255, 0.10);
+  color: #1764ff;
 }
 .estimate-source-pill:active {
   opacity: 0.7;
@@ -483,7 +483,7 @@
   flex: none;
 }
 .estimate-source-pill.on .estimate-source-dot {
-  background-color: #0071e3;
+  background-color: #1764ff;
 }
 
 /* 持仓行「数据标识」徽章（灰色 = 本地估算；蓝色 = 养基宝/小倍实时） */
@@ -502,8 +502,8 @@
   color: #6e6e73;
 }
 .data-badge-blue {
-  background-color: rgba(0, 113, 227, 0.12);
-  color: #0071e3;
+  background-color: rgba(22, 100, 255, 0.12);
+  color: #1764ff;
 }
 
 /* 持仓列表顶部计数：灰色辅助文案，降低字重 */

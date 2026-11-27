@@ -125,14 +125,14 @@
   font-size: 26rpx;
   font-weight: 500;
   line-height: 1.4;
-  color: #0071e3;
+  color: #1764ff;
   border-radius: 0;
 }
 .text-link-btn::after {
   border: none;
 }
 .text-link-btn.danger {
-  color: #ff453a;
+  color: #e62c3b;
 }
 .text-link-btn:active {
   opacity: 0.7;

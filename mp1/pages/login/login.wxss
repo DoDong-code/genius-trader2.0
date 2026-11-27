@@ -89,7 +89,7 @@
 
 .submit-btn {
   margin-top: 8rpx;
-  background-color: #07c160; /* WeUI 微信绿 */
+  background-color: #1764ff; /* WeUI 微信绿 */
   color: #ffffff;
   font-size: 30rpx;
   font-weight: 500;
@@ -103,7 +103,7 @@
 }
 
 .submit-btn[disabled] {
-  background-color: #a5dcb4; /* 微信绿 disabled 态 */
+  background-color: #a9c3ff; /* 微信绿 disabled 态 */
   color: #ffffff;
 }
 

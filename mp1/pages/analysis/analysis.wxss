@@ -279,8 +279,8 @@
 
 /* AI Answer Container */
 .ai-answer-container, .ai-summary-container {
-  background-color: rgba(10, 132, 255, 0.05);
-  border: 1px solid rgba(10, 132, 255, 0.15);
+  background-color: rgba(22, 100, 255, 0.05);
+  border: 1px solid rgba(22, 100, 255, 0.15);
   border-radius: var(--border-radius);
   padding: 24rpx;
   margin-top: 24rpx;
@@ -552,7 +552,7 @@
 .advice-reason-bubble {
   border-left: 4rpx solid var(--brand-blue);
   padding: 12rpx 18rpx;
-  background-color: rgba(10, 132, 255, 0.03);
+  background-color: rgba(22, 100, 255, 0.03);
 }
 
 .reason-bubble-title {

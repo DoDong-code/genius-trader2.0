@@ -111,7 +111,7 @@
           <view class="fund-info" style="display: flex; flex-direction: column; gap: 6rpx; min-width: 0; text-align: left;">
             <view style="display:flex; align-items:center; gap:8rpx; min-width:0;">
               <text style="font-size: 26rpx; font-weight: 650; color: #1d1d1f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32vw;">{{item.name}}</text>
-              <text wx:if="{{item.autoInvest.enabled}}" style="display:inline-block; background:#0071e3; color:#ffffff; border-radius:6rpx; font-size:20rpx; line-height:1; padding:4rpx 8rpx; flex-shrink:0;">定</text>
+              <text wx:if="{{item.autoInvest.enabled}}" style="display:inline-block; background:#1764ff; color:#ffffff; border-radius:6rpx; font-size:20rpx; line-height:1; padding:4rpx 8rpx; flex-shrink:0;">定</text>
             </view>
             <!-- 数据标识徽章放【代码左边】（对齐网页端 live-estimates.js） -->
             <view style="display: flex; align-items: center; gap: 6rpx; min-width: 0;">
@@ -143,7 +143,7 @@
       <view class="empty-container" style="padding: 120rpx 0; display: flex; flex-direction: column; align-items: center;">
         <view class="empty-icon" style="font-size: 80rpx; margin-bottom: 24rpx;">📂</view>
         <view class="empty-text" style="font-size: 26rpx; color: #86868b;">还没有基金持仓，添加你的第一只吧</view>
-        <view class="empty-add-btn" style="margin-top: 32rpx; padding: 16rpx 48rpx; background: #0071e3; color: #ffffff; font-size: 28rpx; font-weight: 600; border-radius: 40rpx;" bindtap="showAddModal">＋ 添加基金</view>
+        <view class="empty-add-btn" style="margin-top: 32rpx; padding: 16rpx 48rpx; background: #1764ff; color: #ffffff; font-size: 28rpx; font-weight: 600; border-radius: 40rpx;" bindtap="showAddModal">＋ 添加基金</view>
       </view>
     </block>
   </view>

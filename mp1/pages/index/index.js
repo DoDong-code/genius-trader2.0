@@ -516,7 +516,7 @@ Page({
       title: '账户有投资策略',
       content: '该账户包含投资策略，删除后策略也会被删除，是否保留？',
       confirmText: '不保留',
-      confirmColor: '#ff3b30',
+      confirmColor: '#e62c3b',
       cancelText: '保留',
       success: (res) => {
         if (res.confirm) {
@@ -532,7 +532,7 @@ Page({
       title: '删除确认',
       content: `确定要删除这 ${toDelete.length} 个交易账户吗？该操作不可撤销，且会清除账户下的所有基金持仓。`,
       confirmText: '确认删除',
-      confirmColor: '#ff3b30',
+      confirmColor: '#e62c3b',
       cancelText: '取消',
       success: (res) => {
         if (res.confirm) {
@@ -626,7 +626,7 @@ Page({
       title: '删除子账户',
       content: `确定删除子账户「${childName}」？其持仓将合并回父账户「${parentName}」，父级总资产不变。`,
       confirmText: '删除',
-      confirmColor: '#ff3b30',
+      confirmColor: '#e62c3b',
       success: async (res) => {
         if (res.confirm) {
           await app.deleteSubAccount(childName);

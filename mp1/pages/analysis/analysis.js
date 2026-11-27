@@ -171,11 +171,11 @@ Page({
       let adviceText = '分批低吸 / 逢低定投';
       if (rules.fixedInvest) adviceText = `低吸定投 (¥${rules.fixedInvest}/期)`;
       else if (rules.limit) adviceText = `限额定投 (单次:¥${rules.limit})`;
-      return { adviceText, adviceColor: '#ff453a', adviceBg: 'rgba(255, 69, 58, 0.08)' };
+      return { adviceText, adviceColor: '#e62c3b', adviceBg: 'rgba(230, 44, 59, 0.08)' };
     }
     let adviceText = '持有待涨 / 观望';
     if (rules.fixedInvest && !rules.suspendedBuy) adviceText = `策略观望 (定投:¥${rules.fixedInvest})`;
-    return { adviceText, adviceColor: '#0a84ff', adviceBg: 'rgba(10, 132, 255, 0.08)' };
+    return { adviceText, adviceColor: '#1764ff', adviceBg: 'rgba(22, 100, 255, 0.08)' };
   },
 
   loadCachedAiResult(account) {
@@ -303,10 +303,10 @@ Page({
     });
 
     const colorMap = {
-      '权益类': '#ff453a',
+      '权益类': '#e62c3b',
       '黄金类': '#ffd60a',
       '债券类': '#30d158',
-      '海外类': '#0a84ff',
+      '海外类': '#1764ff',
       '其他': '#bf5af2'
     };
 
@@ -370,9 +370,9 @@ Page({
       if (aiSugg) {
         adviceText = aiSugg.action;
         adviceReason = aiSugg.reason;
-        if (/(加|低吸|买|定投)/.test(adviceText)) { adviceColor = '#ff453a'; adviceBg = 'rgba(255, 69, 58, 0.08)'; }
+        if (/(加|低吸|买|定投)/.test(adviceText)) { adviceColor = '#e62c3b'; adviceBg = 'rgba(230, 44, 59, 0.08)'; }
         else if (/(减|止盈|卖|赎)/.test(adviceText)) { adviceColor = '#ff9500'; adviceBg = 'rgba(255, 149, 0, 0.08)'; }
-        else { adviceColor = '#0a84ff'; adviceBg = 'rgba(10, 132, 255, 0.08)'; }
+        else { adviceColor = '#1764ff'; adviceBg = 'rgba(22, 100, 255, 0.08)'; }
       } else {
         const fb = this.buildAdviceText(diffPct, parsedRules);
         adviceText = fb.adviceText;

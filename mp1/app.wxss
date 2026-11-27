@@ -7,9 +7,9 @@ page {
   --border-color: rgba(0, 0, 0, 0.1); /* WeUI FG-3 divider */
   --border-color-faint: rgba(0, 0, 0, 0.04);
   
-  --brand-blue: #0071e3;
-  --brand-green: #07c160; /* WeUI green (down) */
-  --brand-red: #fa5151; /* WeUI red (up) */
+  --brand-blue: #1764ff;
+  --brand-green: #0e9976; /* WeUI green (down) */
+  --brand-red: #e62c3b; /* WeUI red (up) */
   --brand-gold: #ffd60a;
   
   --text-primary: #1a1a1a; /* WeUI FG-0 ≈ rgba(0,0,0,.9) */
@@ -17,15 +17,15 @@ page {
   --text-tertiary: #b2b2b2; /* WeUI FG-2 ≈ rgba(0,0,0,.3) */
 
   /* WeUI 官方设计 token（weui-wxss 浅色主题），供各页面/组件统一引用 */
-  --weui-BRAND: #07c160;
+  --weui-BRAND: #1764ff;
   --weui-LINK: #576b95;
   --weui-FG-0: rgba(0, 0, 0, 0.9);
   --weui-FG-1: rgba(0, 0, 0, 0.55);
   --weui-FG-2: rgba(0, 0, 0, 0.3);
   --weui-FG-3: rgba(0, 0, 0, 0.1);
   --weui-FG-4: rgba(0, 0, 0, 0.15);
-  --weui-RED: #fa5151;
-  --weui-GREEN: #07c160;
+  --weui-RED: #e62c3b;
+  --weui-GREEN: #0e9976;
   --weui-BG-0: #f5f5f7;
   --weui-BG-1: #f7f7f7;
   --weui-BG-2: #ffffff;
@@ -129,7 +129,7 @@ button::after {
 }
 
 .btn-danger {
-  background-color: rgba(255, 59, 48, 0.1);
+  background-color: rgba(230, 44, 59, 0.1);
   color: var(--brand-red);
   border: none;
 }
@@ -383,9 +383,9 @@ button::after {
 }
 
 .kpis .estimate-state.updated {
-  color: #0071e3 !important;
+  color: #1764ff !important;
   font-weight: 600;
-  background: rgba(0, 113, 227, 0.05);
+  background: rgba(22, 100, 255, 0.05);
   padding: 2rpx 10rpx;
   border-radius: 6rpx;
   display: inline-flex;
@@ -451,13 +451,29 @@ button::after {
   font-weight: 600;
 }
 .market-up {
-  color: #ff3b30 !important;
+  color: #e62c3b !important;
 }
 .market-down {
-  color: #34a853 !important;
+  color: #0e9976 !important;
 }
 .market-flat {
   color: #1d1d1f !important;
 }
 
 
+
+/* ───────────── 2026-11-27 全局换色：行情指数卡涨跌背景（与 Web 同步，用户指定精确值） ───────────── */
+.market-index-item.market-index-up {
+  background: #fef7f7;
+}
+.market-index-item.market-index-down {
+  background: #f6fbfa;
+}
+
+/* ───────────── 2026-11-27：行情指数卡大数字跟随涨跌色（与 Web 同步） ───────────── */
+.market-index-item.market-index-up .market-index-price {
+  color: #e62c3b;
+}
+.market-index-item.market-index-down .market-index-price {
+  color: #0e9976;
+}

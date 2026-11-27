@@ -302,8 +302,8 @@
         '<div style="font-size:12px;color:#86868b;">' + escapeHtml(time || '') +
         '<span style="margin-left:6px;color:#b0b0b6;">' + escapeHtml(reasonLabel) + '</span></div>' +
         '<div style="display:flex;gap:14px;flex-shrink:0;">' +
-        '<button type="button" data-backup-restore="' + b.id + '" style="background:transparent;border:none;color:#0071e3;font-size:12px;cursor:pointer;padding:2px 4px;">恢复</button>' +
-        '<button type="button" data-backup-delete="' + b.id + '" style="background:transparent;border:none;color:#ff3b30;font-size:12px;cursor:pointer;padding:2px 4px;">删除</button>' +
+        '<button type="button" data-backup-restore="' + b.id + '" style="background:transparent;border:none;color:#1764ff;font-size:12px;cursor:pointer;padding:2px 4px;">恢复</button>' +
+        '<button type="button" data-backup-delete="' + b.id + '" style="background:transparent;border:none;color:#e62c3b;font-size:12px;cursor:pointer;padding:2px 4px;">删除</button>' +
         '</div></div>';
     });
     html += '</div>';

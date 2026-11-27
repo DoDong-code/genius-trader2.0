@@ -162,7 +162,7 @@
     overlay.innerHTML = '<section class="confirm-dialog data-dialog backup-manager" role="dialog" aria-modal="true">' +
       '<h2>备份管理</h2>' +
       '<p style="margin-top:-6px;font-size:12px;color:#86868b;">云端快照，最多保留 5 份</p>' +
-      '<div style="margin:10px 0;"><button type="button" data-backup-create style="background:#0071e3;color:#fff;border:none;border-radius:8px;padding:8px 16px;font-size:13px;cursor:pointer;">立即备份</button></div>' +
+      '<div style="margin:10px 0;"><button type="button" data-backup-create style="background:#1764ff;color:#fff;border:none;border-radius:8px;padding:8px 16px;font-size:13px;cursor:pointer;">立即备份</button></div>' +
       '<div class="backup-manager-list" style="max-height:320px;overflow:auto;border-top:1px solid #e8e8ed;"></div>' +
       '<div class="confirm-actions"><button type="button" data-backup-close>关闭</button></div>' +
       '</section>';
@@ -183,8 +183,8 @@
           '<div><div style="font-size:13px;color:#1d1d1f;">' + escapeHtml(reasonLabel) + ' <span style="color:#86868b;">#' + b.id + '</span></div>' +
           '<div style="font-size:12px;color:#86868b;">' + (b.account_count || 0) + ' 个账户 · ' + escapeHtml(time || '') + '</div></div>' +
           '<div style="display:flex;gap:8px;flex-shrink:0;">' +
-          '<button type="button" data-backup-restore="' + b.id + '" style="background:#f5f5f7;color:#0071e3;border:none;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">恢复</button>' +
-          '<button type="button" data-backup-delete="' + b.id + '" style="background:#f5f5f7;color:#ff3b30;border:none;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">删除</button>' +
+          '<button type="button" data-backup-restore="' + b.id + '" style="background:#f5f5f7;color:#1764ff;border:none;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">恢复</button>' +
+          '<button type="button" data-backup-delete="' + b.id + '" style="background:#f5f5f7;color:#e62c3b;border:none;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">删除</button>' +
           '</div></div>';
       }).join('');
     }

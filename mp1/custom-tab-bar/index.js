@@ -23,7 +23,7 @@ Component({
   data: {
     selected: 0,
     color: '#86868b',
-    selectedColor: '#0071e3',
+    selectedColor: '#1764ff',
     list: buildList(false),
     experimentalOn: false
   },

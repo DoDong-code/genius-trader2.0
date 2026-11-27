@@ -860,6 +860,12 @@ async function handleFundApi(request, response, url) {
       });
     }
     // P3.18-ESTIMATE-STATE：统一 data_status（状态判定放后端，Web/mp1 只负责展示）
+    // 2026-11-27 防护：估值构建失败（如东财行情源不可用）时 estimate 为 null，此前直接
+    // estimate.data_status 赋值会抛 "Cannot set properties of null"，对外表现为 500 崩溃。
+    if (!estimate) {
+      sendJson(response, 200, { success: false, error: '估值暂不可用（行情数据源失败，请稍后重试）' });
+      return true;
+    }
     const { resolveDataStatus, expectedNavDateFor, PROVIDER_SOURCES } = require('../services/estimateStatus');
     const navLatest = await dbAsync.get('SELECT date FROM fund_nav WHERE fund_code = ? ORDER BY date DESC LIMIT 1', [match[0]]);
     const fundRow = await dbAsync.get('SELECT fund_type, fund_name FROM fund WHERE fund_code = ?', [match[0]]);

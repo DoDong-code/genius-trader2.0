@@ -797,8 +797,8 @@ Component({
 
       // 渐变填充
       const gradient = ctx.createLinearGradient(0, paddingTop, 0, height);
-      gradient.addColorStop(0, 'rgba(10, 132, 255, 0.22)');
-      gradient.addColorStop(1, 'rgba(10, 132, 255, 0.0)');
+      gradient.addColorStop(0, 'rgba(22, 100, 255, 0.22)');
+      gradient.addColorStop(1, 'rgba(22, 100, 255, 0.0)');
       ctx.beginPath();
       ctx.moveTo(getX(0), height);
       segment.forEach((item, index) => ctx.lineTo(getX(index), getY(Number(item.nav))));
@@ -813,7 +813,7 @@ Component({
         if (index === 0) ctx.moveTo(getX(index), getY(Number(item.nav)));
         else ctx.lineTo(getX(index), getY(Number(item.nav)));
       });
-      ctx.strokeStyle = '#0a84ff';
+      ctx.strokeStyle = '#1764ff';
       ctx.lineWidth = 2.5;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -826,7 +826,7 @@ Component({
         ctx.setLineDash([5, 4]);
         ctx.moveTo(paddingLeft, costY);
         ctx.lineTo(width - paddingRight, costY);
-        ctx.strokeStyle = '#0071e3';
+        ctx.strokeStyle = '#1764ff';
         ctx.lineWidth = 1.5;
         ctx.globalAlpha = 0.85;
         ctx.stroke();
@@ -834,7 +834,7 @@ Component({
 
         ctx.save();
         ctx.font = '11px sans-serif';
-        ctx.fillStyle = '#0071e3';
+        ctx.fillStyle = '#1764ff';
         ctx.textAlign = 'right';
         const label = `成本 ${costPrice.toFixed(4)}${costHint}`;
         if (costY < height / 2) {
@@ -855,7 +855,7 @@ Component({
           const y = getY(nav);
           ctx.beginPath();
           ctx.arc(x, y, 4, 0, 2 * Math.PI);
-          ctx.fillStyle = t.type === 'buy' ? '#ff3b30' : '#ff9500';
+          ctx.fillStyle = t.type === 'buy' ? '#e62c3b' : '#ff9500';
           ctx.fill();
           ctx.lineWidth = 1.5;
           ctx.strokeStyle = '#ffffff';
@@ -869,7 +869,7 @@ Component({
       const endY = getY(Number(segment[lastIndex].nav));
       ctx.beginPath();
       ctx.arc(endX, endY, 5, 0, 2 * Math.PI);
-      ctx.fillStyle = '#0a84ff';
+      ctx.fillStyle = '#1764ff';
       ctx.fill();
       ctx.beginPath();
       ctx.arc(endX, endY, 3, 0, 2 * Math.PI);
@@ -1155,7 +1155,7 @@ Component({
         title: '删除确认',
         content: '确定要移除该基金持仓吗？对应历史交易明细也将被清除。',
         confirmText: '确认删除',
-        confirmColor: '#ff453a',
+        confirmColor: '#e62c3b',
         cancelText: '取消',
         success: (res) => {
           if (res.confirm) {

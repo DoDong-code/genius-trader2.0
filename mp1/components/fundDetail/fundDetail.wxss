@@ -222,8 +222,8 @@
 /* 估值校准按钮 + 结果 */
 .calibrate-btn {
   font-size: 18rpx;
-  color: var(--brand-blue, #0071e3);
-  background: rgba(0, 113, 227, 0.08);
+  color: var(--brand-blue, #1764ff);
+  background: rgba(22, 100, 255, 0.08);
   padding: 4rpx 16rpx;
   border-radius: 999rpx;
   font-weight: 600;
@@ -243,7 +243,7 @@
 .calibration-status {
   font-size: 18rpx;
   font-weight: 700;
-  color: var(--brand-blue, #0071e3);
+  color: var(--brand-blue, #1764ff);
 }
 
 .calibration-metric {
@@ -422,8 +422,8 @@
 
 /* 定投横幅 */
 .auto-invest-banner {
-  background: rgba(0, 113, 227, 0.08);
-  border: 1px solid rgba(0, 113, 227, 0.18);
+  background: rgba(22, 100, 255, 0.08);
+  border: 1px solid rgba(22, 100, 255, 0.18);
   color: var(--brand-blue);
   font-size: 22rpx;
   font-weight: 600;
@@ -438,7 +438,7 @@
   top: 0;
   bottom: 0;
   width: 0;
-  border-left: 1px dashed #0071e3;
+  border-left: 1px dashed #1764ff;
   transform: translateX(-50%);
   pointer-events: none;
   z-index: 20;
@@ -449,7 +449,7 @@
   width: 20rpx;
   height: 20rpx;
   border-radius: 50%;
-  background-color: #0071e3;
+  background-color: #1764ff;
   border: 2rpx solid #ffffff;
   transform: translate(-50%, -50%);
   pointer-events: none;
@@ -535,14 +535,14 @@
 .legend-swatch.cost {
   width: 28rpx;
   height: 0;
-  border-top: 2px dashed #0071e3;
+  border-top: 2px dashed #1764ff;
 }
 
 .legend-swatch.buy {
   width: 16rpx;
   height: 16rpx;
   border-radius: 50%;
-  background: #ff3b30;
+  background: #e62c3b;
   border: 2rpx solid #ffffff;
   box-shadow: 0 0 0 1rpx rgba(0, 0, 0, 0.15);
 }
@@ -605,8 +605,8 @@
   align-self: center;
   font-size: 22rpx;
   font-weight: 600;
-  color: var(--brand-blue, #0071e3);
-  border: 1rpx solid rgba(0, 113, 227, 0.35);
+  color: var(--brand-blue, #1764ff);
+  border: 1rpx solid rgba(22, 100, 255, 0.35);
   border-radius: 999rpx;
   padding: 8rpx 22rpx;
   white-space: nowrap;
@@ -957,7 +957,7 @@ button::after {
 }
 
 .btn-danger {
-  background-color: rgba(255, 59, 48, 0.1);
+  background-color: rgba(230, 44, 59, 0.1);
   color: var(--brand-red);
   border: none;
 }

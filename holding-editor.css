@@ -28,7 +28,7 @@
   flex: none;
   border: 0;
   background: transparent;
-  color: #0071e3;
+  color: #1764ff;
   padding: 4px 8px;
   border-radius: 6px;
   font: 600 13px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
@@ -39,11 +39,11 @@
 
 .detail-edit-holding:hover {
   color: #0077ed;
-  background: rgba(0, 113, 227, .06);
+  background: rgba(22, 100, 255, .06);
 }
 
 .detail-edit-holding:focus-visible {
-  outline: 3px solid rgba(0, 113, 227, .28);
+  outline: 3px solid rgba(22, 100, 255, .28);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -123,7 +123,7 @@
 
 .holding-action-switch button.active {
   background: #fff;
-  color: #0071e3;
+  color: #1764ff;
   box-shadow: 0 1px 4px rgba(0, 0, 0, .08);
 }
 
@@ -135,7 +135,7 @@
 .holding-editor-error {
   min-height: 18px !important;
   margin: 8px 0 0 !important;
-  color: #ff3b30 !important;
+  color: #e62c3b !important;
   font-size: 12px !important;
   text-align: left !important;
 }

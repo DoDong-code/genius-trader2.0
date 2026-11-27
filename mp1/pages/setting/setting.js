@@ -207,7 +207,7 @@ Page({
       wx.showModal({
         title: '撤销授权',
         content: '撤销后已分享的 API 地址立即失效，确认撤销？',
-        confirmColor: '#ff3b30',
+        confirmColor: '#e62c3b',
         success: (r) => {
           if (!r.confirm) return resolve();
           this.setData({ externalRevoking: true });
@@ -1260,7 +1260,7 @@ Page({
         title: '导入策略确认',
         content: '导入将覆盖对应账户的「投资策略」，持仓与交易记录不受影响。是否导入？',
         confirmText: '导入覆盖',
-        confirmColor: '#ff453a',
+        confirmColor: '#e62c3b',
         success: (res) => {
           if (!res.confirm) return;
           const accounts = app.globalData.accounts || {};
@@ -1291,7 +1291,7 @@ Page({
       title: '导入覆盖确认',
       content: '继续导入将永久覆盖当前小程序内所有持仓与历史账户。是否导入？',
       confirmText: '导入覆盖',
-      confirmColor: '#ff453a',
+      confirmColor: '#e62c3b',
       success: (res) => {
         if (res.confirm) {
           try {

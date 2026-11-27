@@ -27,7 +27,7 @@
       </view>
       <!-- 刷新按钮：单独右侧，与组水平居中 -->
       <view class="refresh-circle-btn {{refreshing ? 'is-refreshing' : ''}}" bindtap="onRefreshClick" style="display: inline-flex; align-items: center; justify-content: center; margin-left: 6rpx;">
-        <text class="refresh-arrow {{refreshing ? 'is-spinning' : ''}}" style="font-size: 22rpx; color: #0071e3;">↻</text>
+        <text class="refresh-arrow {{refreshing ? 'is-spinning' : ''}}" style="font-size: 22rpx; color: #1764ff;">↻</text>
       </view>
     </view>
   </view>
@@ -88,7 +88,7 @@
   <view class="market-indices" wx:if="{{selectedAccountTab === 'all' && marketIndices.length > 0}}" bindtap="onMarketDoubleTap">
     <view class="market-indices-grid">
       <block wx:for="{{marketCollapsed ? marketCollapsedItems : marketIndices}}" wx:key="name">
-        <view class="market-index-item">
+        <view class="market-index-item {{item.profit ? 'market-index-up' : 'market-index-down'}}">
           <text class="market-index-name">{{item.name}}</text>
           <text class="market-index-price">{{item.value}}</text>
           <text class="market-index-change {{item.profit ? 'market-up' : 'market-down'}}">{{item.change}}</text>
@@ -143,14 +143,14 @@
     <view class="accounts-list" style="width: 100%; display: flex; flex-direction: column; gap: 20rpx; margin-bottom: 40rpx;">
       <block wx:for="{{accountList}}" wx:key="name">
         <view class="account-card {{activeAccountName === item.name ? 'active-border' : ''}} {{isEditing ? 'editing-item' : ''}}" 
-              style="display: flex; align-items: center; justify-content: space-between; background: #ffffff; border: 1px solid {{activeAccountName === item.name ? '#0071e3' : 'rgba(0, 0, 0, 0.06)'}}; border-radius: 28rpx; padding: 28rpx 32rpx; box-shadow: 0 4rpx 12rpx rgba(0,0,0,0.01); width: 100%;"
+              style="display: flex; align-items: center; justify-content: space-between; background: #ffffff; border: 1px solid {{activeAccountName === item.name ? '#1764ff' : 'rgba(0, 0, 0, 0.06)'}}; border-radius: 28rpx; padding: 28rpx 32rpx; box-shadow: 0 4rpx 12rpx rgba(0,0,0,0.01); width: 100%;"
               data-name="{{item.name}}" 
               bindtap="onAccountClick">
           
           <!-- Selection Checkbox inside Edit mode -->
           <view class="checkbox-container" style="margin-right: 18rpx;" wx:if="{{isEditing}}" data-name="{{item.name}}" catchtap="onCheckboxClick">
             <view class="custom-checkbox {{selectedAccounts[item.name] ? 'checked' : ''}}" 
-                  style="width: 36rpx; height: 36rpx; border-radius: 50%; border: 1.5px solid {{selectedAccounts[item.name] ? '#ff3b30' : 'rgba(0,0,0,0.2)'}}; background: {{selectedAccounts[item.name] ? '#ff3b30' : 'transparent'}}; display: flex; align-items: center; justify-content: center; color: #ffffff; font-size: 22rpx; font-weight: bold;">
+                  style="width: 36rpx; height: 36rpx; border-radius: 50%; border: 1.5px solid {{selectedAccounts[item.name] ? '#e62c3b' : 'rgba(0,0,0,0.2)'}}; background: {{selectedAccounts[item.name] ? '#e62c3b' : 'transparent'}}; display: flex; align-items: center; justify-content: center; color: #ffffff; font-size: 22rpx; font-weight: bold;">
               <text wx:if="{{selectedAccounts[item.name]}}">✓</text>
             </view>
           </view>
@@ -160,8 +160,8 @@
             <view style="display: flex; flex-direction: column; gap: 6rpx; min-width: 0; flex: 1;">
               <view style="display: flex; align-items: center; gap: 12rpx;">
                 <text style="font-size: 28rpx; font-weight: 650; color: #1d1d1f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{item.name}}</text>
-                <view style="background: rgba(0, 113, 227, 0.08); color: #0071e3; font-size: 18rpx; font-weight: 700; padding: 2rpx 10rpx; border-radius: 6rpx; white-space: nowrap;" wx:if="{{item.isSync && !isEditing}}">同步</view>
-                <view style="background: rgba(0, 113, 227, 0.08); color: #0071e3; font-size: 18rpx; font-weight: 700; padding: 2rpx 10rpx; border-radius: 6rpx; white-space: nowrap;" wx:if="{{activeAccountName === item.name && !isEditing}}">当前</view>
+                <view style="background: rgba(22, 100, 255, 0.08); color: #1764ff; font-size: 18rpx; font-weight: 700; padding: 2rpx 10rpx; border-radius: 6rpx; white-space: nowrap;" wx:if="{{item.isSync && !isEditing}}">同步</view>
+                <view style="background: rgba(22, 100, 255, 0.08); color: #1764ff; font-size: 18rpx; font-weight: 700; padding: 2rpx 10rpx; border-radius: 6rpx; white-space: nowrap;" wx:if="{{activeAccountName === item.name && !isEditing}}">当前</view>
                 <view style="background: rgba(0,0,0,0.05); color: #86868b; font-size: 18rpx; font-weight: 700; padding: 2rpx 10rpx; border-radius: 6rpx; white-space: nowrap;" wx:if="{{item.children.length}}">{{item.children.length}} 子账户</view>
               </view>
               <text style="font-size: 22rpx; color: #86868b;">{{item.count}} 笔基金持仓</text>
@@ -180,9 +180,9 @@
 
         <!-- 编辑态下：父账户操作链接（改名 / 新建子账户 / 按板块拆分） -->
         <view style="display: flex; gap: 28rpx; padding: 8rpx 12rpx 0 12rpx;" wx:if="{{isEditing}}">
-          <text class="link-btn" style="font-size: 22rpx; color: #0071e3; font-weight: 600;" data-name="{{item.name}}" catchtap="onRenameAccount">改名</text>
-          <text class="link-btn" style="font-size: 22rpx; color: #0071e3; font-weight: 600;" data-parent="{{item.name}}" catchtap="onAddSubAccount">＋ 新建子账户</text>
-          <text class="link-btn" style="font-size: 22rpx; color: #0071e3; font-weight: 600;" data-parent="{{item.name}}" catchtap="onSplitBySector" wx:if="{{item.count > 0}}">按板块拆分</text>
+          <text class="link-btn" style="font-size: 22rpx; color: #1764ff; font-weight: 600;" data-name="{{item.name}}" catchtap="onRenameAccount">改名</text>
+          <text class="link-btn" style="font-size: 22rpx; color: #1764ff; font-weight: 600;" data-parent="{{item.name}}" catchtap="onAddSubAccount">＋ 新建子账户</text>
+          <text class="link-btn" style="font-size: 22rpx; color: #1764ff; font-weight: 600;" data-parent="{{item.name}}" catchtap="onSplitBySector" wx:if="{{item.count > 0}}">按板块拆分</text>
         </view>
 
         <!-- 子账户列表（与网页一致：嵌套在父账户下，编辑态可删除） -->
@@ -201,8 +201,8 @@
                 <text style="font-size: 20rpx; font-weight: 500; color: #86868b;">{{child.todayProfitStr}}</text>
               </view>
               <view style="display: flex; align-items: center; gap: 20rpx;" wx:if="{{isEditing}}">
-                <text class="link-btn" style="font-size: 22rpx; color: #0071e3; font-weight: 600;" data-name="{{child.name}}" catchtap="onRenameAccount">改名</text>
-                <text class="link-btn danger-link" style="font-size: 22rpx; color: #ff3b30; font-weight: 600;" data-child="{{child.name}}" data-parent="{{item.name}}" catchtap="onDeleteSubAccount">删除</text>
+                <text class="link-btn" style="font-size: 22rpx; color: #1764ff; font-weight: 600;" data-name="{{child.name}}" catchtap="onRenameAccount">改名</text>
+                <text class="link-btn danger-link" style="font-size: 22rpx; color: #e62c3b; font-weight: 600;" data-child="{{child.name}}" data-parent="{{item.name}}" catchtap="onDeleteSubAccount">删除</text>
               </view>
             </view>
           </view>

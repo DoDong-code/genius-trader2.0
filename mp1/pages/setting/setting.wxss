@@ -1,7 +1,7 @@
 /* pages/setting/setting.wxss */
 /* 对齐微信官方 WeUI 设计系统（weui-wxss v2.6 浅色主题）：
    灰底分组 #ededed / 白卡 #fff / 主文字 rgba(0,0,0,.9) / 次文字 .55 /
-   分割线 rgba(0,0,0,.1) / 品牌绿 #07c160 / 链接 #576b95 / 警示红 #fa5151
+   分割线 rgba(0,0,0,.1) / 品牌绿 #0e9976 / 链接 #576b95 / 警示红 #e62c3b
    所有类名与原 wxml 完全一致，仅视觉对齐，不改任何功能与事件。 */
 
 /* 微信原生 button 自带 ::after 边框，统一清除 */
@@ -160,8 +160,8 @@ button::after {
 .ic-blue2 { background: rgba(25, 137, 250, 0.12); }
 .ic-purple { background: rgba(95, 61, 196, 0.14); }
 .ic-orange { background: rgba(255, 149, 0, 0.14); }
-.ic-green { background: rgba(7, 193, 96, 0.14); }
-.ic-red { background: rgba(250, 81, 81, 0.12); }
+.ic-green { background: rgba(14, 153, 118, 0.14); }
+.ic-red { background: rgba(230, 44, 59, 0.12); }
 
 .wx-row-title {
   flex: 1;
@@ -257,19 +257,19 @@ button::after {
   color: #6e6e73;
 }
 .wx-code-green .wx-code-green-text {
-  color: #07c160;
+  color: #0e9976;
 }
 
 /* 连通性测试框（WeUI 品牌绿浅调） */
 .wx-test-box {
-  background: rgba(7, 193, 96, 0.05);
-  border: 1rpx solid rgba(7, 193, 96, 0.18);
+  background: rgba(14, 153, 118, 0.05);
+  border: 1rpx solid rgba(14, 153, 118, 0.18);
 }
 .wx-test-title {
   display: block;
   font-size: 24rpx;
   font-weight: 600;
-  color: #07c160;
+  color: #0e9976;
   margin-bottom: 8rpx;
 }
 .wx-test-desc {
@@ -301,11 +301,11 @@ button::after {
   padding: 0 28rpx !important;
 }
 .wx-test-box-green {
-  background: rgba(7, 193, 96, 0.05);
-  border-color: rgba(7, 193, 96, 0.20);
+  background: rgba(14, 153, 118, 0.05);
+  border-color: rgba(14, 153, 118, 0.20);
 }
 .wx-test-title-green {
-  color: #07c160;
+  color: #0e9976;
 }
 /* 绿色测试框的按钮复用 btn-primary（已作用 WeUI 绿） */
 .wx-test-btn-green {
@@ -481,7 +481,7 @@ button::after {
 .wx-qr-error {
   display: block;
   font-size: 22rpx;
-  color: #ff3b30;
+  color: #e62c3b;
   margin-top: 8rpx;
   text-align: center;
   line-height: 1.4;
@@ -504,7 +504,7 @@ button::after {
 
 /* 危险区域 */
 .wx-danger .wx-row-title {
-  color: #fa5151;
+  color: #e62c3b;
 }
 .wx-danger-action {
   display: flex;
@@ -512,7 +512,7 @@ button::after {
   justify-content: center;
   height: 60rpx;
   border-radius: 12rpx;
-  background: #fa5151;
+  background: #e62c3b;
   margin-top: 8rpx;
 }
 .wx-danger-action:active {
@@ -538,7 +538,7 @@ button::after {
 }
 .wx-logout-text {
   font-size: 32rpx;
-  color: #fa5151;
+  color: #e62c3b;
   font-weight: 500;
 }
 
@@ -547,7 +547,7 @@ button::after {
   border-radius: 12rpx;
 }
 .wx-settings .btn-primary {
-  background-color: var(--weui-BRAND, #07c160) !important;
+  background-color: var(--weui-BRAND, #0e9976) !important;
   color: #ffffff !important;
 }
 .wx-settings .btn-secondary {
@@ -555,6 +555,6 @@ button::after {
   color: #1a1a1a !important;
 }
 .wx-settings .btn-danger {
-  background-color: rgba(250, 81, 81, 0.1) !important;
-  color: var(--weui-RED, #fa5151) !important;
+  background-color: rgba(230, 44, 59, 0.1) !important;
+  color: var(--weui-RED, #e62c3b) !important;
 }

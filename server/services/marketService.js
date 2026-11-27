@@ -945,6 +945,48 @@ const INDEX_SECIDS = {
 let indexQuotesCache = { data: null, at: 0 };
 const INDEX_CACHE_MS = 30 * 1000;
 
+// 腾讯行情兜底源（qt.gtimg.cn，s_ 简版格式）：东财对海外数据中心 IP 偶发屏蔽时使用。
+// 2026-11-27 实测 Render 上东财 push2 全线失败（股票回退 Yahoo、指数无兜底全空）。
+// 字段：~ 分隔，[3]=现价、[5]=涨跌幅(%)；GBK 编码经 utf8 解码中文名会乱码，但数字段为 ASCII 不受影响。
+const INDEX_TENCENT_CODES = {
+  '上证指数': 's_sh000001',
+  '沪深300': 's_sh000300',
+  '深证成指': 's_sz399001',
+  '科创50': 's_sh000688',
+  '创业板指': 's_sz399006',
+  '恒生科技': 's_hkHSTECH',
+  // 注意：东财 secid 100.NDX 实际返回纳斯达克【综合】指数值（2026-11-27 实测 23585.8 与
+  // 腾讯 usIXIC 完全一致，非纳斯达克100 的 26046.9）——兜底源用 s_usIXIC 对齐既有语义，
+  // 避免兜底切换时同一指数数值跳变。
+  '纳斯达克': 's_usIXIC',
+  '标普500': 's_usINX'
+};
+
+async function fetchIndexQuotesTencent() {
+  const codes = Object.values(INDEX_TENCENT_CODES).join(',');
+  const text = await fetchText('https://qt.gtimg.cn/q=' + codes, {
+    accept: 'text/plain,*/*',
+    referer: 'https://gu.qq.com/',
+    timeout: 8000,
+    attempts: 2
+  });
+  const byCode = {};
+  for (const m of String(text).matchAll(/v_(s_[A-Za-z0-9]+)="([^"]*)"/g)) {
+    byCode[m[1]] = m[2].split('~');
+  }
+  return Object.entries(INDEX_TENCENT_CODES).map(([name, code]) => {
+    const f = byCode[code];
+    const price = f && Number.isFinite(Number(f[3])) ? Number(f[3]) : null;
+    const pct = f && Number.isFinite(Number(f[5])) ? Number(f[5]) : null;
+    return {
+      name,
+      price,
+      changePercent: pct !== null ? pct / 100 : null,
+      ok: price !== null
+    };
+  });
+}
+
 async function fetchIndexQuotes(force = false) {
   if (!force && indexQuotesCache.data && Date.now() - indexQuotesCache.at < INDEX_CACHE_MS) {
     return indexQuotesCache.data;
@@ -964,6 +1006,20 @@ async function fetchIndexQuotes(force = false) {
       return { name, price: null, changePercent: null, ok: false };
     }
   }));
+  // 兜底：东财全失败（如 IP 被屏蔽）→ 腾讯源整批重取，逐指数择优合并
+  const okCount = entries.filter((e) => e.ok).length;
+  if (okCount < entries.length) {
+    try {
+      const txEntries = await fetchIndexQuotesTencent();
+      if (Array.isArray(txEntries) && txEntries.length === entries.length) {
+        for (let i = 0; i < entries.length; i += 1) {
+          if (!entries[i].ok && txEntries[i].ok) entries[i] = txEntries[i];
+        }
+      }
+    } catch (error) {
+      console.warn('[marketService] tencent index fallback failed:', error.message);
+    }
+  }
   indexQuotesCache = { data: entries, at: Date.now() };
   return entries;
 }
@@ -988,5 +1044,6 @@ module.exports = {
   fetchStockQuote,
   fetchStockHistory,
   fetchIndexQuotes,
+  fetchIndexQuotesTencent,
   getLatestTradingDay
 };

@@ -63,7 +63,7 @@
 
 .submit-btn {
   margin-top: 8rpx;
-  background-color: #07c160;
+  background-color: #1764ff;
   color: #ffffff;
   font-size: 30rpx;
   font-weight: 500;
@@ -77,7 +77,7 @@
 }
 
 .submit-btn[disabled] {
-  background-color: #a5dcb4;
+  background-color: #a9c3ff;
   color: #ffffff;
 }
 

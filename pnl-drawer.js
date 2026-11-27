@@ -209,7 +209,7 @@
     var area = line + ' L' + x(points.length - 1).toFixed(1) + ',' + zeroY.toFixed(1) + ' L' + x(0).toFixed(1) + ',' + zeroY.toFixed(1) + ' Z';
     var last = points[points.length - 1].v;
     var up = last >= 0;
-    var color = up ? '#ff3b30' : '#34a853';
+    var color = up ? '#e62c3b' : '#0e9976';
     var gid = 'pnlgrad' + (up ? 'Up' : 'Down');
     // Y 轴：5 条刻度网格线 + 左侧刻度值（HTML 绝对定位，避免 preserveAspectRatio 拉伸变形）
     var gridLines = '', yLabels = '';
@@ -272,7 +272,7 @@
       line.style.display = '';
       dot.setAttribute('cx', sx); dot.setAttribute('cy', sy);
       dot.style.display = '';
-      var dayColor = p.profit > 0 ? '#ff7a6e' : p.profit < 0 ? '#63d7a2' : '#fff';
+      var dayColor = p.profit > 0 ? '#ff9099' : p.profit < 0 ? '#52c9a8' : '#fff';
       tip.innerHTML =
         '<div><b>' + esc(p.date.slice(0, 4) + '-' + p.date.slice(5, 7) + '-' + p.date.slice(8, 10)) + '</b></div>' +
         '<div>当日 <b style="color:' + dayColor + '">' + fmtMoney(p.profit, true) + '</b></div>' +

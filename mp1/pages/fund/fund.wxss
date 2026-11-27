@@ -382,15 +382,15 @@
 }
 
 .tx-type-option.active-buy {
-  background-color: rgba(255, 59, 48, 0.1);
+  background-color: rgba(230, 44, 59, 0.1);
   color: var(--brand-red);
-  border: 1px solid rgba(255, 59, 48, 0.2);
+  border: 1px solid rgba(230, 44, 59, 0.2);
 }
 
 .tx-type-option.active-sell {
-  background-color: rgba(52, 168, 83, 0.1);
+  background-color: rgba(14, 153, 118, 0.1);
   color: var(--brand-green);
-  border: 1px solid rgba(52, 168, 83, 0.2);
+  border: 1px solid rgba(14, 153, 118, 0.2);
 }
 
 /* Chart fallback overlay (今日估值 intraday unavailable offline) */
@@ -457,8 +457,8 @@
 
 /* 定投计划横幅 */
 .auto-invest-banner {
-  background: rgba(0, 113, 227, 0.08);
-  border: 1px solid rgba(0, 113, 227, 0.18);
+  background: rgba(22, 100, 255, 0.08);
+  border: 1px solid rgba(22, 100, 255, 0.18);
   color: var(--brand-blue);
   font-size: 22rpx;
   font-weight: 600;

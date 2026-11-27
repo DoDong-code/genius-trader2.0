@@ -151,11 +151,11 @@
       let adviceText = '分批低吸 / 逢低定投';
       if (rules.fixedInvest) adviceText = `低吸定投 (${money(rules.fixedInvest)}/期)`;
       else if (rules.limit) adviceText = `限额定投 (单次:${money(rules.limit)})`;
-      return { adviceText, adviceColor: '#ff3b30', adviceBg: 'rgba(255, 59, 48, 0.08)' };
+      return { adviceText, adviceColor: '#e62c3b', adviceBg: 'rgba(230, 44, 59, 0.08)' };
     }
     let adviceText = '持有待涨 / 观望';
     if (rules.fixedInvest && !rules.suspendedBuy) adviceText = `策略观望 (定投:${money(rules.fixedInvest)})`;
-    return { adviceText, adviceColor: '#0071e3', adviceBg: 'rgba(0, 113, 227, 0.08)' };
+    return { adviceText, adviceColor: '#1764ff', adviceBg: 'rgba(22, 100, 255, 0.08)' };
   }
 
   function loadCachedAiResult(a) {
@@ -221,10 +221,10 @@
     });
 
     const colorMap = {
-      '权益类': '#ff3b30',
+      '权益类': '#e62c3b',
       '黄金类': '#ffd60a',
-      '债券类': '#34a853',
-      '海外类': '#0071e3',
+      '债券类': '#0e9976',
+      '海外类': '#1764ff',
       '其他': '#af52de'
     };
     const allocations = Object.keys(categoryTotals).map(cat => {
@@ -292,9 +292,9 @@
       if (aiSugg && String(aiSugg.action || '').trim()) {
         adviceText = String(aiSugg.action).trim();
         adviceReason = String(aiSugg.reason || '').trim() || '由 AI 结合组合配置与当前估值给出的操作建议。';
-        if (/(加|低吸|买|定投)/.test(adviceText)) { adviceColor = '#ff3b30'; adviceBg = 'rgba(255, 59, 48, 0.08)'; }
+        if (/(加|低吸|买|定投)/.test(adviceText)) { adviceColor = '#e62c3b'; adviceBg = 'rgba(230, 44, 59, 0.08)'; }
         else if (/(减|止盈|卖|赎)/.test(adviceText)) { adviceColor = '#ff9500'; adviceBg = 'rgba(255, 149, 0, 0.08)'; }
-        else { adviceColor = '#0071e3'; adviceBg = 'rgba(0, 113, 227, 0.08)'; }
+        else { adviceColor = '#1764ff'; adviceBg = 'rgba(22, 100, 255, 0.08)'; }
       } else {
         adviceText = fbFallback.adviceText;
         adviceColor = fbFallback.adviceColor;
@@ -643,14 +643,15 @@
         const pct = Number(item.changePercent);
         const okItem = item.ok && Number.isFinite(pct) && Number.isFinite(Number(item.price));
         const up = pct > 0;
-        const color = okItem ? (up ? '#ff3b30' : '#34a853') : '#86868b';
+        const color = okItem ? (up ? '#e62c3b' : '#0e9976') : '#86868b';
         const sign = okItem && up ? '+' : '';
         const price = okItem
           ? Number(item.price).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
           : '—';
         const change = okItem ? `${sign}${pct.toFixed(2)}%` : '—';
+        const dirCls = okItem ? (up ? ' market-index-up' : ' market-index-down') : '';
         return `
-          <div class="market-index-item">
+          <div class="market-index-item${dirCls}">
             <span class="market-index-name">${esc(item.name)}</span>
             <strong class="market-index-price">${price}</strong>
             <span class="market-index-change" style="color:${color}">${change}</span>
@@ -709,7 +710,7 @@
         </div>`;
     }
     root.innerHTML = `
-      <section class="list-section">
+      <section class="list-section holdings-section">
         <div class="section-head">
           <div><p class="eyebrow holdings-count"><span class="desktop-label">持仓 / ${funds.length} 项</span><span class="mobile-label">${funds.length} 项</span></p><h2 class="holdings-title">持仓列表</h2></div>
           <div class="section-head-actions">
@@ -736,7 +737,7 @@
         <div class="fund-list">
           ${funds.length ? funds.map(f => `
             <button class="fund-row" data-code="${f.code}" title="${esc(f.name)}">
-              <div class="fund-info" data-col-key="fund"><b title="${esc(f.name)}">${esc(f.name)}${f.autoInvest && f.autoInvest.enabled ? '<span style="display:inline-block;background:#0071e3;color:#fff;border-radius:4px;font-size:10px;line-height:1;padding:2px 4px;margin-left:4px;vertical-align:middle;font-weight:600;">定</span>' : ''}</b><small class="fund-meta"><span class="fund-code-text">${f.code}</span><span class="fund-meta-sep"> · </span><span class="fund-sector-text">${esc(f.category)}</span>${f.subAccount ? `<span class="fund-meta-sep"> · </span><span class="fund-sub-tag">${esc(f.subAccount)}</span>` : ''}</small></div>
+              <div class="fund-info" data-col-key="fund"><b title="${esc(f.name)}">${esc(f.name)}${f.autoInvest && f.autoInvest.enabled ? '<span style="display:inline-block;background:#1764ff;color:#fff;border-radius:4px;font-size:10px;line-height:1;padding:2px 4px;margin-left:4px;vertical-align:middle;font-weight:600;">定</span>' : ''}</b><small class="fund-meta"><span class="fund-code-text">${f.code}</span><span class="fund-meta-sep"> · </span><span class="fund-sector-text">${esc(f.category)}</span>${f.subAccount ? `<span class="fund-meta-sep"> · </span><span class="fund-sub-tag">${esc(f.subAccount)}</span>` : ''}</small></div>
               <div class="fund-today" data-col-key="todayProfit"><strong>${money2(todayProfitOf(f))}</strong><span>${((f.today * 100).toFixed(2))}%</span></div>
               <div class="fund-est" data-col-key="holdingProfit"><strong>${(f.amount * f.hold > 0 ? '+' : '')}${money2(f.amount * f.hold)}</strong><span>${(f.hold > 0 ? '+' : '')}${((f.hold * 100).toFixed(2))}%</span></div>
               <div class="fund-amount" data-col-key="amount"><strong>${money2(f.amount)}</strong><span>${((((Number.isFinite(f.holdingRate) ? f.holdingRate : f.hold) || 0) * 100).toFixed(2))}%</span></div>
@@ -814,7 +815,7 @@
         <div class="strategy-list" style="display: flex; flex-direction: column; gap: 14px;">
           ${strategyList.map((st, idx) => `
             <div class="strategy-bullet" style="display: flex; align-items: flex-start; gap: 12px; font-size: 14px; line-height: 1.5; color: #1d1d1f;">
-              <span style="display: inline-block; width: 6px; height: 6px; background: #0071e3; border-radius: 50%; margin-top: 8px; flex-shrink: 0;"></span>
+              <span style="display: inline-block; width: 6px; height: 6px; background: #1764ff; border-radius: 50%; margin-top: 8px; flex-shrink: 0;"></span>
               <span>${esc(st)}</span>
             </div>
           `).join('')}
@@ -875,12 +876,12 @@
             list-style: none !important;
           }
           details.tooltip-details summary:hover {
-            background: #0071e3 !important;
+            background: #1764ff !important;
             color: #ffffff !important;
             transform: scale(1.08);
           }
           details.tooltip-details[open] summary {
-            background: #0071e3 !important;
+            background: #1764ff !important;
             color: #ffffff !important;
           }
         </style>
@@ -900,7 +901,7 @@
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#86868b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display: inline-block; vertical-align: text-bottom; margin-right: 4px;"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>智能 AI 交互问答与调仓重构
               </span>
               <details class="tooltip-details" style="position: relative; display: inline-block;">
-                <summary style="list-style: none; outline: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: rgba(0, 113, 227, 0.08); color: #0071e3; font-size: 11px; font-weight: 700; border: none; user-select: none; transition: all 0.2s;">
+                <summary style="list-style: none; outline: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: rgba(22, 100, 255, 0.08); color: #1764ff; font-size: 11px; font-weight: 700; border: none; user-select: none; transition: all 0.2s;">
                   ?
                 </summary>
                 <div class="tooltip-bubble" style="position: absolute; left: 0; top: 24px; z-index: 1000; width: 320px; padding: 14px 18px; border-radius: 12px; background: #ffffff; color: #1d1d1f; box-shadow: 0 8px 32px rgba(0,0,0,0.12); border: 1px solid rgba(0,0,0,0.06); font-size: 13px; line-height: 1.6; font-weight: normal; text-align: left; white-space: normal;">
@@ -914,20 +915,20 @@
               <textarea id="ai-question-input" rows="2" placeholder="向 AI 提问，或输入调仓指令（可多只、模糊）：易方达加仓2000 蓝筹减仓一半 中欧医疗清仓" style="flex: 1 1 100%; padding: 12px 14px; border-radius: 8px; border: 1px solid rgba(0,0,0,0.12); font-size: 13px; line-height: 1.5; outline: none; transition: border-color 0.2s; resize: none; font-family: inherit; box-sizing: border-box; min-height: 46px;">${esc(window.lastAIUserQuestion || '')}</textarea>` : `
               <input type="text" id="ai-question-input" value="${esc(window.lastAIUserQuestion || '')}" placeholder="向 AI 提问，或直接输入调仓指令（可多只、模糊）：易方达加仓2000 蓝筹减仓一半 中欧医疗清仓" style="flex: 1; padding: 10px 14px; border-radius: 8px; border: 1px solid rgba(0,0,0,0.12); font-size: 13px; outline: none; transition: border-color 0.2s;" />`}
               <div class="ai-ask-actions" style="display: flex; gap: 10px; align-items: center; ${window.innerWidth <= 760 ? 'width: 100%; justify-content: center;' : ''}">
-                <button id="ai-trade-btn" class="primary" style="padding: 10px 18px; border-radius: 8px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; background: #34a853; color: #fff; border: 0; cursor: pointer; transition: all 0.2s; white-space: nowrap; ${window.innerWidth <= 760 ? 'flex: 1;' : ''}">调仓</button>
-                <button id="ai-ask-submit-btn" class="primary" style="padding: 10px 18px; border-radius: 8px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; background: #0071e3; color: #fff; border: 0; cursor: pointer; transition: all 0.2s; white-space: nowrap; ${window.innerWidth <= 760 ? 'flex: 1;' : ''}">提问</button>
-                <button id="run-ai-analysis-btn" class="primary" style="padding: 10px 18px; border-radius: 8px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; background: #0071e3; color: #fff; border: 0; cursor: pointer; transition: all 0.2s; box-shadow: 0 4px 12px rgba(0,113,227,0.15); white-space: nowrap; ${window.innerWidth <= 760 ? 'flex: 1;' : ''}">
+                <button id="ai-trade-btn" class="primary" style="padding: 10px 18px; border-radius: 8px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; background: #0e9976; color: #fff; border: 0; cursor: pointer; transition: all 0.2s; white-space: nowrap; ${window.innerWidth <= 760 ? 'flex: 1;' : ''}">调仓</button>
+                <button id="ai-ask-submit-btn" class="primary" style="padding: 10px 18px; border-radius: 8px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; background: #1764ff; color: #fff; border: 0; cursor: pointer; transition: all 0.2s; white-space: nowrap; ${window.innerWidth <= 760 ? 'flex: 1;' : ''}">提问</button>
+                <button id="run-ai-analysis-btn" class="primary" style="padding: 10px 18px; border-radius: 8px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; background: #1764ff; color: #fff; border: 0; cursor: pointer; transition: all 0.2s; box-shadow: 0 4px 12px rgba(22, 100, 255,0.15); white-space: nowrap; ${window.innerWidth <= 760 ? 'flex: 1;' : ''}">
                   <span class="btn-text">诊断</span>
                 </button>
               </div>
             </div>
             ${renderThinkingPanelHtml()}
             ${window.lastAIUserQuestion ? `
-              <div style="background: rgba(0, 113, 227, 0.03); border: 1px dashed rgba(0, 113, 227, 0.25); padding: 10px 14px; border-radius: 8px; font-size: 12.5px; color: #0071e3; display: flex; justify-content: space-between; align-items: center;">
+              <div style="background: rgba(22, 100, 255, 0.03); border: 1px dashed rgba(22, 100, 255, 0.25); padding: 10px 14px; border-radius: 8px; font-size: 12.5px; color: #1764ff; display: flex; justify-content: space-between; align-items: center;">
                 <div style="line-height: 1.4;">
                   <strong>当前提问：</strong>"${esc(window.lastAIUserQuestion)}"
                 </div>
-                <button id="clear-ai-question-btn" style="background: none; border: none; color: #ff3b30; cursor: pointer; font-size: 12px; font-weight: 500; text-decoration: underline; padding: 0; margin-left: 12px; white-space: nowrap;">恢复默认诊断</button>
+                <button id="clear-ai-question-btn" style="background: none; border: none; color: #e62c3b; cursor: pointer; font-size: 12px; font-weight: 500; text-decoration: underline; padding: 0; margin-left: 12px; white-space: nowrap;">恢复默认诊断</button>
               </div>
             ` : ''}
           </div>
@@ -939,7 +940,7 @@
           </div>
 
           ${summary ? `
-          <div style="background: rgba(0, 113, 227, 0.03); border-left: 4px solid #0071e3; padding: 14px 18px; border-radius: 8px; font-size: 13.5px; color: #1d1d1f; line-height: 1.6; margin-top: 12px;">
+          <div style="background: rgba(22, 100, 255, 0.03); border-left: 4px solid #1764ff; padding: 14px 18px; border-radius: 8px; font-size: 13.5px; color: #1d1d1f; line-height: 1.6; margin-top: 12px;">
             <strong>今日操作建议的总结：</strong>${esc(summary)}
           </div>
           ` : ''}
@@ -947,8 +948,8 @@
           <!-- 分析来源信息（仅展示模型与时间，已移除健康度/风险评分/组合配比建议） -->
           ${totalAssets > 0 ? `
           <div style="display: flex; align-items: center; gap: 16px; font-size: 11px; color: #86868b;">
-            <span>模型: <b style="color: #34a853; font-weight: 500;">${esc(cachedModel || '—')}</b></span>
-            <span>时间: <b style="color: #34a853; font-weight: 500;">${esc(cachedTime || '—')}</b></span>
+            <span>模型: <b style="color: #0e9976; font-weight: 500;">${esc(cachedModel || '—')}</b></span>
+            <span>时间: <b style="color: #0e9976; font-weight: 500;">${esc(cachedTime || '—')}</b></span>
           </div>
           ` : ''}
 
@@ -998,7 +999,7 @@
                         </td>
                         <td style="padding: 16px; vertical-align: middle;">
                           <div style="display: flex; flex-direction: column; align-items: flex-start;">
-                            <span style="font-size: 14px; font-weight: 700; color: ${isTodayPositive ? '#ff3b30' : '#34a853'};">
+                            <span style="font-size: 14px; font-weight: 700; color: ${isTodayPositive ? '#e62c3b' : '#0e9976'};">
                               ${isTodayPositive ? '+' : ''}${todayAmount.toFixed(2)}
                             </span>
                             <span style="font-size: 11px; color: #86868b; margin-top: 2px;">
@@ -1045,7 +1046,7 @@
                       </div>
                       <div>
                         <span style="font-size: 10px; color: #86868b; display: block; margin-bottom: 2px;">今日估值</span>
-                        <strong style="font-size: 12.5px; font-weight: 700; color: ${isTodayPositive ? '#ff3b30' : '#34a853'}; display: block;">
+                        <strong style="font-size: 12.5px; font-weight: 700; color: ${isTodayPositive ? '#e62c3b' : '#0e9976'}; display: block;">
                           ${isTodayPositive ? '+' : ''}${todayAmount.toFixed(2)}
                         </strong>
                         <span style="font-size: 11px; color: #86868b;">${isTodayPositive ? '+' : ''}${todayRate.toFixed(2)}%</span>
@@ -1591,7 +1592,7 @@
 
           const expiryTime = Number(cachedTime) + 2 * 3600 * 1000;
           const minutesLeft = Math.round((expiryTime - Date.now()) / 60000);
-          statusText.innerHTML = `已生成 <span style="color: #34a853; font-weight: 500;">(有效期余 ${minutesLeft} 分钟)</span>`;
+          statusText.innerHTML = `已生成 <span style="color: #0e9976; font-weight: 500;">(有效期余 ${minutesLeft} 分钟)</span>`;
           
           if (genBtn) genBtn.style.display = '';
           if (revokeBtn) revokeBtn.style.display = '';
@@ -1631,7 +1632,7 @@
           setExternalActionButtonsEnabled(true);
         } else {
           if (apiUrlAiEl) {
-            apiUrlAiEl.innerHTML = '<span style="color: #ff3b30;">无法连接到授权服务器，请确保已登录账户。</span>';
+            apiUrlAiEl.innerHTML = '<span style="color: #e62c3b;">无法连接到授权服务器，请确保已登录账户。</span>';
           }
           // 禁用三个按钮
           setExternalActionButtonsEnabled(false);
@@ -1940,7 +1941,7 @@
       strategyItemsHtml = strategyList.map((st, idx) => `
         <div class="strategy-edit-item" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid rgba(0,0,0,0.06);">
           <span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: #1d1d1f; padding-right: 12px; line-height: 1.4;">${esc(st)}</span>
-          <button class="delete-strategy-btn" data-strategy-idx="${idx}" style="background: none; border: 0; color: #ff3b30; font-size: 13px; cursor: pointer; padding: 4px 8px; font-weight: 500;">删除</button>
+          <button class="delete-strategy-btn" data-strategy-idx="${idx}" style="background: none; border: 0; color: #e62c3b; font-size: 13px; cursor: pointer; padding: 4px 8px; font-weight: 500;">删除</button>
         </div>
       `).join('');
     } else {
@@ -1987,7 +1988,7 @@
                   <input type="text" id="api-base-url-input" placeholder="留空默认使用当前服务器地址，例如: http://localhost:3000" 
                          value="${esc(window.FUND_API_BASE || '')}"
                          style="flex: 1; padding: 10px 12px; border: 1px solid rgba(0,0,0,0.12); border-radius: 8px; font-size: 13px; background: #f5f5f7; outline: none; box-sizing: border-box;" />
-                  <button class="primary" id="save-api-btn" style="padding: 8px 16px; border-radius: 8px; font-size: 13px; height: 38px; line-height: 1; white-space: nowrap; background: #34a853; font-weight: 600;">保存</button>
+                  <button class="primary" id="save-api-btn" style="padding: 8px 16px; border-radius: 8px; font-size: 13px; height: 38px; line-height: 1; white-space: nowrap; background: #0e9976; font-weight: 600;">保存</button>
                 </div>
               </div>
 
@@ -1996,36 +1997,36 @@
                 <span style="font-size: 12.5px; font-weight: 600; color: #1d1d1f; display: block; margin-bottom: 8px;">系统已接入的数据源接口：</span>
                 <div style="display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-family: monospace;">
                   <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.02); padding: 6px 10px; border-radius: 6px;">
-                    <span style="color: #0071e3; font-weight: 600;">[GET] /api/funds</span>
+                    <span style="color: #1764ff; font-weight: 600;">[GET] /api/funds</span>
                     <span style="color: #86868b;">全量持仓基金同步</span>
                   </div>
                   <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.02); padding: 6px 10px; border-radius: 6px;">
-                    <span style="color: #0071e3; font-weight: 600;">[GET] /api/fund/{code}</span>
+                    <span style="color: #1764ff; font-weight: 600;">[GET] /api/fund/{code}</span>
                     <span style="color: #86868b;">净值及单支基金详情</span>
                   </div>
                   <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.02); padding: 6px 10px; border-radius: 6px;">
-                    <span style="color: #0071e3; font-weight: 600;">[GET] /api/fund/import/{code}</span>
+                    <span style="color: #1764ff; font-weight: 600;">[GET] /api/fund/import/{code}</span>
                     <span style="color: #86868b;">导入新增上市基金</span>
                   </div>
                   <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.02); padding: 6px 10px; border-radius: 6px;">
-                    <span style="color: #0071e3; font-weight: 600;">[GET] /api/fund/{code}/estimate</span>
+                    <span style="color: #1764ff; font-weight: 600;">[GET] /api/fund/{code}/estimate</span>
                     <span style="color: #86868b;">基金实时净值测算</span>
                   </div>
                   <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.02); padding: 6px 10px; border-radius: 6px;">
-                    <span style="color: #0071e3; font-weight: 600;">[GET] /api/stock/{code}</span>
+                    <span style="color: #1764ff; font-weight: 600;">[GET] /api/stock/{code}</span>
                     <span style="color: #86868b;">股票行情即时获取</span>
                   </div>
                 </div>
               </div>
 
               <!-- Interface Testing Area (增加时可以调用/测试) -->
-              <div style="padding: 14px; border-radius: 12px; background: rgba(0, 113, 227, 0.03); border: 1px dashed rgba(0, 113, 227, 0.2); margin-top: 14px;">
-                <span style="font-size: 13px; font-weight: 600; color: #0071e3; display: flex; align-items: center; gap: 4px; margin-bottom: 6px;">接口连通性测试</span>
+              <div style="padding: 14px; border-radius: 12px; background: rgba(22, 100, 255, 0.03); border: 1px dashed rgba(22, 100, 255, 0.2); margin-top: 14px;">
+                <span style="font-size: 13px; font-weight: 600; color: #1764ff; display: flex; align-items: center; gap: 4px; margin-bottom: 6px;">接口连通性测试</span>
                 <p style="font-size: 12px; color: #6e6e73; margin: 0 0 10px 0; line-height: 1.4;">输入一个基金代码，即可测试当前或待保存的数据源接口是否能连通并成功调用。</p>
                 <div style="display: flex; gap: 8px; margin-bottom: 10px;">
                   <input type="text" id="test-fund-code-input" placeholder="000001" maxlength="6" value="000001"
                          style="width: 100px; padding: 8px 10px; border: 1px solid rgba(0,0,0,0.12); border-radius: 6px; font-size: 12px; background: #fff; text-align: center; font-family: monospace; outline: none; box-sizing: border-box;" />
-                  <button class="primary" id="test-api-btn" style="flex: 1; padding: 8px 12px; border-radius: 6px; font-size: 12px; height: 32px; line-height: 1; white-space: nowrap; background: #0071e3; font-weight: 600;">一键测试</button>
+                  <button class="primary" id="test-api-btn" style="flex: 1; padding: 8px 12px; border-radius: 6px; font-size: 12px; height: 32px; line-height: 1; white-space: nowrap; background: #1764ff; font-weight: 600;">一键测试</button>
                 </div>
                 <div id="test-api-result" style="display: none; padding: 12px; border-radius: 8px; background: #fff; border: 1px solid rgba(0,0,0,0.06); font-size: 12px; line-height: 1.5; color: #1d1d1f; overflow-x: auto;">
                 </div>
@@ -2090,7 +2091,7 @@
                 <div style="display: flex; justify-content: flex-end; gap: 10px;">
                   <!-- P3.18：「本地引擎」在保存左侧：点击清空 AI 配置并切换 engine=local（规范 secondary-button 样式，与保存等高 44px） -->
                   <button class="secondary-button" id="local-engine-btn" style="min-height: 44px; font-size: 13px; white-space: nowrap;">本地引擎</button>
-                  <button class="primary" id="save-ai-config-btn" style="padding: 0 16px; border-radius: 8px; font-size: 13px; font-weight: 600; white-space: nowrap; background: #34a853; border: 0; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; height: 44px;">保存</button>
+                  <button class="primary" id="save-ai-config-btn" style="padding: 0 16px; border-radius: 8px; font-size: 13px; font-weight: 600; white-space: nowrap; background: #0e9976; border: 0; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; height: 44px;">保存</button>
                 </div>
               </div>
 
@@ -2099,23 +2100,23 @@
                 <span style="font-size: 12.5px; font-weight: 600; color: #1d1d1f; display: block; margin-bottom: 8px;">系统已接入的 AI 接口：</span>
                 <div style="display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-family: monospace;">
                   <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.02); padding: 6px 10px; border-radius: 6px;">
-                    <span style="color: #34a853; font-weight: 600;">[POST] /api/ai/analyze</span>
+                    <span style="color: #0e9976; font-weight: 600;">[POST] /api/ai/analyze</span>
                     <span style="color: #86868b;">基金持仓智能分析</span>
                   </div>
                   <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.02); padding: 6px 10px; border-radius: 6px;">
-                    <span style="color: #34a853; font-weight: 600;">[POST] /api/ai/chat</span>
+                    <span style="color: #0e9976; font-weight: 600;">[POST] /api/ai/chat</span>
                     <span style="color: #86868b;">通用 AI 对话</span>
                   </div>
                   <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.02); padding: 6px 10px; border-radius: 6px;">
-                    <span style="color: #34a853; font-weight: 600;">[GET] /api/ai/models</span>
+                    <span style="color: #0e9976; font-weight: 600;">[GET] /api/ai/models</span>
                     <span style="color: #86868b;">获取可用模型列表</span>
                   </div>
                 </div>
               </div>
 
               <!-- Fourth Part: Interface Connection Test Area -->
-              <div style="padding: 14px; border-radius: 12px; background: rgba(52, 168, 83, 0.03); border: 1px dashed rgba(52, 168, 83, 0.2); display: flex; flex-direction: column; gap: 10px; margin-top: 16px;">
-                <span style="font-size: 13px; font-weight: 600; color: #34a853; display: flex; align-items: center; gap: 4px;">AI 接口连通性测试</span>
+              <div style="padding: 14px; border-radius: 12px; background: rgba(14, 153, 118, 0.03); border: 1px dashed rgba(14, 153, 118, 0.2); display: flex; flex-direction: column; gap: 10px; margin-top: 16px;">
+                <span style="font-size: 13px; font-weight: 600; color: #0e9976; display: flex; align-items: center; gap: 4px;">AI 接口连通性测试</span>
                 <p style="font-size: 12px; color: #6e6e73; margin: 0; line-height: 1.4;">点击下方一键测试，将发送测试请求并计算调用响应时长、验证接口连通度。</p>
                 
                 <div>
@@ -2125,7 +2126,7 @@
                 </div>
 
                 <div style="display: flex; gap: 8px;">
-                  <button class="primary" id="test-ai-btn" style="flex: 1; padding: 8px 12px; border-radius: 6px; font-size: 12px; height: 32px; line-height: 1; white-space: nowrap; background: #34a853; border: 0; color: #fff; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center;">一键测试</button>
+                  <button class="primary" id="test-ai-btn" style="flex: 1; padding: 8px 12px; border-radius: 6px; font-size: 12px; height: 32px; line-height: 1; white-space: nowrap; background: #0e9976; border: 0; color: #fff; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center;">一键测试</button>
                 </div>
                 <div id="test-ai-result" style="display: none; padding: 12px; border-radius: 8px; background: #fff; border: 1px solid rgba(0,0,0,0.06); font-size: 12px; line-height: 1.5; color: #1d1d1f; overflow-x: auto; width: 100%; box-sizing: border-box;">
                 </div>
@@ -2163,7 +2164,7 @@
                   <div style="display: flex; gap: 8px;">
                     <button class="primary" id="yjb-import-btn" style="flex: 1; padding: 8px 12px; border-radius: 8px; font-size: 13px;">同步持仓</button>
                     <button class="secondary-button" id="yjb-overwrite-btn" style="flex: 1; padding: 8px 12px; border-radius: 8px; font-size: 13px;">覆盖重导</button>
-                    <button id="yjb-logout-btn" style="flex: 1; padding: 8px 12px; border-radius: 8px; font-size: 13px; background: rgba(255,59,48,0.08); color: #ff3b30; border: 1px solid rgba(255,59,48,0.2); cursor: pointer; font-weight: 600;">退出登录</button>
+                    <button id="yjb-logout-btn" style="flex: 1; padding: 8px 12px; border-radius: 8px; font-size: 13px; background: rgba(230, 44, 59,0.08); color: #e62c3b; border: 1px solid rgba(230, 44, 59,0.2); cursor: pointer; font-weight: 600;">退出登录</button>
                   </div>
                 </div>
               </div>
@@ -2190,7 +2191,7 @@
                   <div style="display: flex; gap: 8px;">
                     <button class="primary" id="xbyj-import-btn" style="flex: 1; padding: 8px 12px; border-radius: 8px; font-size: 13px;">同步全部</button>
                     <button class="secondary-button" id="xbyj-overwrite-btn" style="flex: 1; padding: 8px 12px; border-radius: 8px; font-size: 13px;">覆盖重导</button>
-                    <button id="xbyj-logout-btn" style="flex: 1; padding: 8px 12px; border-radius: 8px; font-size: 13px; background: rgba(255,59,48,0.08); color: #ff3b30; border: 1px solid rgba(255,59,48,0.2); cursor: pointer; font-weight: 600;">退出登录</button>
+                    <button id="xbyj-logout-btn" style="flex: 1; padding: 8px 12px; border-radius: 8px; font-size: 13px; background: rgba(230, 44, 59,0.08); color: #e62c3b; border: 1px solid rgba(230, 44, 59,0.2); cursor: pointer; font-weight: 600;">退出登录</button>
                   </div>
                 </div>
               </div>
@@ -2230,7 +2231,7 @@
           <div class="panel" style="padding: 0; border-radius: 18px; box-sizing: border-box; background: #fff; border: 1px solid rgba(0,0,0,0.06); box-shadow: 0 4px 12px rgba(0,0,0,0.01); overflow: hidden; transition: all 0.25s ease-in-out; width: 100%;">
             <div class="settings-toggle-header" data-panel="external" style="display: flex; justify-content: space-between; align-items: center; padding: 20px 24px; cursor: pointer; background: #fafafa; border-bottom: 1px solid rgba(0,0,0,0.04); user-select: none;">
               <div style="display: flex; align-items: center; gap: 12px;">
-                <span style="display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; color: #0071e3;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg></span>
+                <span style="display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; color: #1764ff;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg></span>
                 <div style="text-align: left;">
                   <h2 style="font-size: 16px; font-weight: 650; margin: 0; color: #1d1d1f;">AI 分析授权</h2>
                   <p style="font-size: 12px; color: #86868b; margin: 2px 0 0 0;">数据访问 · 只读 Token 供外部 AI 分析使用</p>
@@ -2266,7 +2267,7 @@
 
               <div style="display: flex; gap: 8px;">
                 <button class="primary" id="external-gen-btn" style="flex: 1; padding: 8px 12px; border-radius: 8px; font-size: 13px;">生成</button>
-                <button id="external-revoke-btn" style="flex: 1; padding: 8px 12px; border-radius: 8px; font-size: 13px; background: rgba(255,59,48,0.08); color: #ff3b30; border: 1px solid rgba(255,59,48,0.2); cursor: pointer; font-weight: 600; display: none;">撤销</button>
+                <button id="external-revoke-btn" style="flex: 1; padding: 8px 12px; border-radius: 8px; font-size: 13px; background: rgba(230, 44, 59,0.08); color: #e62c3b; border: 1px solid rgba(230, 44, 59,0.2); cursor: pointer; font-weight: 600; display: none;">撤销</button>
               </div>
               <div id="external-token-area" style="display: none;">
                 <input type="text" id="external-token-input" readonly />
@@ -2275,22 +2276,22 @@
           </div>
 
           <!-- Section 4: Danger Zone -->
-          <div class="panel" style="padding: 0; border-radius: 18px; box-sizing: border-box; background: #fff; border: 1px solid rgba(255, 59, 48, 0.15); box-shadow: 0 4px 12px rgba(255, 59, 48, 0.01); overflow: hidden; transition: all 0.25s ease-in-out; width: 100%;">
-            <div class="settings-toggle-header" data-panel="dangerzone" style="display: flex; justify-content: space-between; align-items: center; padding: 20px 24px; cursor: pointer; background: rgba(255, 59, 48, 0.02); border-bottom: 1px solid rgba(255, 59, 48, 0.08); user-select: none;">
+          <div class="panel" style="padding: 0; border-radius: 18px; box-sizing: border-box; background: #fff; border: 1px solid rgba(230, 44, 59, 0.15); box-shadow: 0 4px 12px rgba(230, 44, 59, 0.01); overflow: hidden; transition: all 0.25s ease-in-out; width: 100%;">
+            <div class="settings-toggle-header" data-panel="dangerzone" style="display: flex; justify-content: space-between; align-items: center; padding: 20px 24px; cursor: pointer; background: rgba(230, 44, 59, 0.02); border-bottom: 1px solid rgba(230, 44, 59, 0.08); user-select: none;">
               <div style="display: flex; align-items: center; gap: 12px;">
-                <span style="display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; color: #ff3b30;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg></span>
+                <span style="display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; color: #e62c3b;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg></span>
                 <div style="text-align: left;">
-                  <h2 style="font-size: 16px; font-weight: 650; margin: 0; color: #ff3b30;">危险区域</h2>
+                  <h2 style="font-size: 16px; font-weight: 650; margin: 0; color: #e62c3b;">危险区域</h2>
                   <p style="font-size: 12px; color: #86868b; margin: 2px 0 0 0;">清空浏览器本地 LocalStorage 存储并进行数据重置</p>
                 </div>
               </div>
               <div style="display: flex; align-items: center; gap: 8px;">
-                <span class="toggle-arrow" style="font-size: 14px; color: #ff3b30; transition: transform 0.2s; transform: ${window.settingsCollapsedState.dangerzone ? 'rotate(-90deg)' : 'rotate(0deg)'}; font-weight: bold; display: inline-block;">▼</span>
+                <span class="toggle-arrow" style="font-size: 14px; color: #e62c3b; transition: transform 0.2s; transform: ${window.settingsCollapsedState.dangerzone ? 'rotate(-90deg)' : 'rotate(0deg)'}; font-weight: bold; display: inline-block;">▼</span>
               </div>
             </div>
 
             <div class="panel-body-dangerzone" style="display: ${window.settingsCollapsedState.dangerzone ? 'none' : 'block'}; padding: 24px;">
-              <button id="reset-storage-btn" style="width: 100%; padding: 12px; border-radius: 8px; font-size: 13px; background: rgba(255,59,48,0.08); color: #ff3b30; border: 1px solid rgba(255,59,48,0.2); cursor: pointer; font-weight: 600; text-align: center; display: block;">清空并恢复出厂默认值</button>
+              <button id="reset-storage-btn" style="width: 100%; padding: 12px; border-radius: 8px; font-size: 13px; background: rgba(230, 44, 59,0.08); color: #e62c3b; border: 1px solid rgba(230, 44, 59,0.2); cursor: pointer; font-weight: 600; text-align: center; display: block;">清空并恢复出厂默认值</button>
             </div>
           </div>
 
@@ -2526,7 +2527,7 @@
       const rows = trades.map((t, i) => {
         const delta = Number((t.newAmount - t.oldAmount).toFixed(2));
         const deltaText = delta === 0 ? '不变' : (delta > 0 ? `+${delta.toLocaleString()}` : delta.toLocaleString());
-        const deltaColor = delta === 0 ? '#86868b' : (delta > 0 ? '#34a853' : '#ff3b30');
+        const deltaColor = delta === 0 ? '#86868b' : (delta > 0 ? '#0e9976' : '#e62c3b');
         return `
           <div class="trade-row" data-idx="${i}">
             <div class="trade-fund">
@@ -3454,7 +3455,7 @@
       const token = localStorage.getItem('genius_external_token');
       if (!token) {
         if (resultArea) {
-          resultArea.innerHTML = '<span style="color: #ff3b30; font-weight: 500;">✗ 测试失败：本地无可用 Token 明文，请先点击上方“生成”按钮生成 Token</span>';
+          resultArea.innerHTML = '<span style="color: #e62c3b; font-weight: 500;">✗ 测试失败：本地无可用 Token 明文，请先点击上方“生成”按钮生成 Token</span>';
         }
         return;
       }
@@ -3500,7 +3501,7 @@
         })
         .catch(err => {
           if (resultArea) {
-            resultArea.innerHTML = `<span style="color: #ff3b30; font-weight: 500;">✗ API 测试失败：${esc(err.message)}</span>`;
+            resultArea.innerHTML = `<span style="color: #e62c3b; font-weight: 500;">✗ API 测试失败：${esc(err.message)}</span>`;
           }
         });
       return;
@@ -3543,7 +3544,7 @@
       const token = localStorage.getItem('genius_external_token');
       if (!token) {
         if (resultArea) {
-          resultArea.innerHTML = '<span style="color: #ff3b30; font-weight: 500;">✗ 测试失败：本地无可用 Token 明文，请先点击上方“生成”按钮生成 Token</span>';
+          resultArea.innerHTML = '<span style="color: #e62c3b; font-weight: 500;">✗ 测试失败：本地无可用 Token 明文，请先点击上方“生成”按钮生成 Token</span>';
         }
         return;
       }
@@ -3588,7 +3589,7 @@
         })
         .catch(err => {
           if (resultArea) {
-            resultArea.innerHTML = `<span style="color: #ff3b30; font-weight: 500;">✗ API 测试失败：${esc(err.message)}</span>`;
+            resultArea.innerHTML = `<span style="color: #e62c3b; font-weight: 500;">✗ API 测试失败：${esc(err.message)}</span>`;
           }
         });
       return;
@@ -3663,7 +3664,7 @@
             const data = await response.json();
             if (resultDiv) {
               resultDiv.innerHTML = `
-                <div style="color: #34a853; font-weight: 600; margin-bottom: 6px;">✓ 接口连接成功 (耗时: ${duration}ms)</div>
+                <div style="color: #0e9976; font-weight: 600; margin-bottom: 6px;">✓ 接口连接成功 (耗时: ${duration}ms)</div>
                 <div style="font-size: 11px; color: #86868b; margin-bottom: 6px;">请求地址: <span style="font-family: monospace;">${esc(targetUrl)}</span></div>
                 <strong style="display:block; margin-bottom: 4px;">返回数据预览：</strong>
                 <pre style="margin: 0; background: #f5f5f7; padding: 8px; border-radius: 6px; font-size: 11px; max-height: 120px; overflow-y: auto; font-family: monospace; white-space: pre-wrap; word-break: break-all;">${esc(JSON.stringify(data, null, 2).substring(0, 300))}...</pre>
@@ -3672,7 +3673,7 @@
           } else {
             if (resultDiv) {
               resultDiv.innerHTML = `
-                <div style="color: #ff3b30; font-weight: 600; margin-bottom: 6px;">✗ 接口响应失败 (HTTP 状态码: ${response.status})</div>
+                <div style="color: #e62c3b; font-weight: 600; margin-bottom: 6px;">✗ 接口响应失败 (HTTP 状态码: ${response.status})</div>
                 <div style="font-size: 11px; color: #86868b; margin-bottom: 4px;">请求地址: <span style="font-family: monospace;">${esc(targetUrl)}</span></div>
                 <div style="font-size: 12px; color: #6e6e73;">请检查接口地址配置是否正确，或该基金代码是否合法。</div>
               `;
@@ -3682,10 +3683,10 @@
         .catch(err => {
           if (resultDiv) {
             resultDiv.innerHTML = `
-              <div style="color: #ff3b30; font-weight: 600; margin-bottom: 6px;">✗ 接口连接异常/跨域错误</div>
+              <div style="color: #e62c3b; font-weight: 600; margin-bottom: 6px;">✗ 接口连接异常/跨域错误</div>
               <div style="font-size: 11px; color: #86868b; margin-bottom: 6px;">请求地址: <span style="font-family: monospace;">${esc(targetUrl)}</span></div>
               <div style="font-size: 12px; color: #6e6e73; line-height: 1.4;">
-                错误详情: <span style="color:#ff3b30; font-family: monospace;">${esc(err.message)}</span><br>
+                错误详情: <span style="color:#e62c3b; font-family: monospace;">${esc(err.message)}</span><br>
                 提示：如果您配置的是外部 API 地址，请确保该 API 服务支持并开启了 **CORS 跨域请求**，否则浏览器由于安全策略会拦截请求。
               </div>
             `;
@@ -3784,7 +3785,7 @@
         if (response.ok && data.success) {
           if (resultDiv) {
             resultDiv.innerHTML = `
-              <div style="color: #34a853; font-weight: 600; margin-bottom: 6px;">✓ AI 接口调用成功 (耗时: ${duration}ms)</div>
+              <div style="color: #0e9976; font-weight: 600; margin-bottom: 6px;">✓ AI 接口调用成功 (耗时: ${duration}ms)</div>
               <div style="font-size: 11px; color: #86868b; margin-bottom: 6px;">使用模型: <span style="font-family: monospace;">${esc(modelName)}</span></div>
               <strong style="display:block; margin-bottom: 4px;">AI 原始回复：</strong>
               <div style="background: #f5f5f7; padding: 10px; border-radius: 6px; font-size: 12px; font-family: system-ui, -apple-system; white-space: pre-wrap; word-break: break-all; max-height: 200px; overflow-y: auto; color: #1d1d1f; border: 1px solid rgba(0,0,0,0.04);">${esc(data.reply)}</div>
@@ -3794,9 +3795,9 @@
           const errMsg = data.error || '未知网络或网关错误';
           if (resultDiv) {
             resultDiv.innerHTML = `
-              <div style="color: #ff3b30; font-weight: 600; margin-bottom: 6px;">✗ AI 接口响应失败 (HTTP 状态码: ${response.status})</div>
+              <div style="color: #e62c3b; font-weight: 600; margin-bottom: 6px;">✗ AI 接口响应失败 (HTTP 状态码: ${response.status})</div>
               <div style="font-size: 12px; color: #6e6e73; margin-bottom: 6px; line-height: 1.4;">
-                错误详情: <span style="color:#ff3b30; font-family: monospace; font-weight: 600;">${esc(errMsg)}</span>
+                错误详情: <span style="color:#e62c3b; font-family: monospace; font-weight: 600;">${esc(errMsg)}</span>
               </div>
               <div style="font-size: 11.5px; color: #86868b; line-height: 1.4;">
                 排查建议：<br>
@@ -3811,9 +3812,9 @@
       .catch(err => {
         if (resultDiv) {
           resultDiv.innerHTML = `
-            <div style="color: #ff3b30; font-weight: 600; margin-bottom: 6px;">✗ 接口调用异常</div>
+            <div style="color: #e62c3b; font-weight: 600; margin-bottom: 6px;">✗ 接口调用异常</div>
             <div style="font-size: 12px; color: #6e6e73; line-height: 1.4;">
-              错误详情: <span style="color:#ff3b30; font-family: monospace;">${esc(err.message)}</span><br>
+              错误详情: <span style="color:#e62c3b; font-family: monospace;">${esc(err.message)}</span><br>
               请检查您的网络连接或后端服务器是否正常运行。
             </div>
           `;

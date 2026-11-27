@@ -75,8 +75,8 @@
   width: 10rpx;
   height: 10rpx;
   border-radius: 50%;
-  background-color: #34a853;
-  box-shadow: 0 0 8rpx rgba(52, 168, 83, 0.4);
+  background-color: #0e9976;
+  box-shadow: 0 0 8rpx rgba(14, 153, 118, 0.4);
 }
 
 .clock-date {
@@ -271,7 +271,7 @@
 
 .today-advice-arrow {
   font-size: 44rpx;
-  color: #0071e3;
+  color: #1764ff;
   font-weight: 300;
   line-height: 1;
   width: 44rpx;
