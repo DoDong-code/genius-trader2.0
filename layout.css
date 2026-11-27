@@ -2264,3 +2264,6 @@ body.drawer-open{overflow:hidden}.drawer-backdrop{overscroll-behavior:contain}.d
 /* ───────────── 2026-11-26 三轮：日历选中态 + 金额卡片白卡化 ───────────── */
 .pnl-cal-cell.selected{box-shadow:0 0 0 2px #0071e3}
 .pnl-cal-cell.selected:hover{outline-color:#0071e3}
+
+/* ───────────── 2026-11-27 四轮：日历按周分行 ───────────── */
+.pnl-cal-grid + .pnl-cal-grid{margin-top:4px}

@@ -296,16 +296,22 @@
   function renderTrend() {
     var head =
       '<div class="pnl-section-head"><span class="pnl-section-title">收益走势</span>' +
-      '<span class="pnl-section-sub">' + (pnl.mode === 'amount' ? '累计收益（金额）' : '累计收益率（%）') + '</span></div>';
+      '<span class="pnl-section-sub">' + (pnl.mode === 'amount' ? '期间累计收益（金额）' : '期间累计收益率（%）') + '</span></div>';
     var tabs = '<div class="pnl-trend-tabs">' +
       TREND_PERIODS.map(function (p) {
         return '<button type="button" class="pnl-trend-tab' + (pnl.trendPeriod === p.key ? ' active' : '') + '" data-pnl-trend="' + p.key + '">' + p.label + '</button>';
       }).join('') + '</div>';
     var ps = seriesForPeriod(pnl.trendPeriod);
+    // 2026-11-27 修复口径不统一：曲线画「期间累计」（从期间起点逐日累加），
+    // 与汇总卡「期间收益」同口径 → 曲线终点值 == 汇总卡数值。
+    // 此前画的是 series 的绝对累计 cum（自还原窗口起算），导致今年 tab 曲线 +6789 vs 汇总 -13954。
+    var denom = ps.prevValue > 0 ? ps.prevValue : ((pnl.data && pnl.data.base) || 0);
+    var acc = 0;
     var points = ps.sub.map(function (p) {
+      acc += Number(p.profit) || 0;
       return {
         date: p.date,
-        v: pnl.mode === 'amount' ? Number(p.cum) || 0 : (Number(p.cumRate) || 0) * 100,
+        v: pnl.mode === 'amount' ? Math.round(acc * 100) / 100 : (denom > 0 ? Math.round(acc / denom * 10000) / 100 : 0),
         profit: Number(p.profit) || 0
       };
     });
@@ -383,14 +389,12 @@
     if (pnl.calView === 'day') {
       var y = pnl.calY, m = pnl.calM;
       var first = new Date(y, m, 1);
-      var offset = (first.getDay() + 6) % 7; // 周一=0
+      var offset = (first.getDay() + 6) % 7; // 周一=0（7 列制）
       var daysInMonth = new Date(y, m + 1, 0).getDate();
-      var cells = [];
-      for (var i = 0; i < offset; i++) cells.push('<div class="pnl-cal-cell blank"></div>');
-      for (var d = 1; d <= daysInMonth; d++) {
-        var dt = new Date(y, m, d);
-        var dow = dt.getDay();
-        if (dow === 0 || dow === 6) { cells.push('<div class="pnl-cal-cell blank"></div>'); continue; }
+      // 2026-11-27 修复：网格只有 5 列（一~五），旧实现先按 7 列制铺 offset 个空格再顺序塞格子，
+      // 首月若含周末（如 11-01 周日 offset=6）整月错位。改为按「周 × 5 工作日」矩阵精确落位：
+      // pos = offset + d - 1（7 列制绝对位置），col = pos % 7，col>=5 为周六/周日不渲染。
+      function dayCellHtml(d, dt) {
         var iso = isoOf(dt);
         var isToday = tIso === iso;
         var p = dayPoint(iso);
@@ -398,24 +402,35 @@
           // 今日格 = 实时估算（与顶部「当日」汇总同源同步）；官方净值晚间公布后仍以估算口径为准
           var estVal = pnl.mode === 'amount' ? fmtMoney(est.profit, true) : (est.rate != null ? fmtRate(est.rate, true) : '—');
           var selCls = (pnl.detailSel && pnl.detailSel.kind === 'day' && pnl.detailSel.from === iso) ? ' selected' : '';
-          cells.push(
-            '<div class="pnl-cal-cell ' + (est.profit > 0 ? 'gain' : est.profit < 0 ? 'loss' : 'flat') + ' today clickable' + selCls + '" data-pnl-day="' + iso + '">' +
-              '<span class="pnl-cal-day">今<i class="pnl-cal-est-tag">估</i></span>' +
-              '<span class="pnl-cal-val">' + esc(estVal) + '</span>' +
-            '</div>');
-          continue;
+          return '<div class="pnl-cal-cell ' + (est.profit > 0 ? 'gain' : est.profit < 0 ? 'loss' : 'flat') + ' today clickable' + selCls + '" data-pnl-day="' + iso + '">' +
+            '<span class="pnl-cal-day">今<i class="pnl-cal-est-tag">估</i></span>' +
+            '<span class="pnl-cal-val">' + esc(estVal) + '</span>' +
+          '</div>';
         }
         var cls = calCellClass(p) + (isToday ? ' today' : '') + (p ? ' clickable' : '') +
           (p && pnl.detailSel && pnl.detailSel.kind === 'day' && pnl.detailSel.from === iso ? ' selected' : '');
         var dataAttr = p ? ' data-pnl-day="' + iso + '"' : '';
-        cells.push(
-          '<div class="' + cls + '"' + dataAttr + '>' +
-            '<span class="pnl-cal-day">' + (isToday ? '今' : d) + '</span>' +
-            '<span class="pnl-cal-val">' + esc(p ? (calValue(p) || '—') : '') + '</span>' +
-          '</div>');
+        return '<div class="' + cls + '"' + dataAttr + '>' +
+          '<span class="pnl-cal-day">' + (isToday ? '今' : d) + '</span>' +
+          '<span class="pnl-cal-val">' + esc(p ? (calValue(p) || '—') : '') + '</span>' +
+        '</div>';
       }
-      body = '<div class="pnl-cal-week">' + ['一', '二', '三', '四', '五'].map(function (w) { return '<span>' + w + '</span>'; }).join('') + '</div>' +
-        '<div class="pnl-cal-grid">' + cells.join('') + '</div>';
+      var weekCount = Math.floor((offset + daysInMonth - 1) / 7) + 1;
+      var rows = [];
+      for (var w = 0; w < weekCount; w++) rows.push([null, null, null, null, null]);
+      for (var d = 1; d <= daysInMonth; d++) {
+        var pos = offset + d - 1;
+        var col = pos % 7;
+        if (col >= 5) continue; // 周六/周日：不占工作日列
+        rows[Math.floor(pos / 7)][col] = dayCellHtml(d, new Date(y, m, d));
+      }
+      rows = rows.filter(function (r) { return r.some(function (c) { return c; }); }); // 首月纯周末周整行剔除
+      body = '<div class="pnl-cal-week">' + ['一', '二', '三', '四', '五'].map(function (w2) { return '<span>' + w2 + '</span>'; }).join('') + '</div>' +
+        rows.map(function (r) {
+          return '<div class="pnl-cal-grid">' + r.map(function (c) {
+            return c || '<div class="pnl-cal-cell blank"></div>';
+          }).join('') + '</div>';
+        }).join('');
       var agg = monthAgg(y, m);
       footer = '<div class="pnl-cal-footer">' +
         '<span>' + (m + 1) + '月累计收益：<b class="' + toneCls(agg.profit) + '">' + fmtMoney(agg.profit) + '</b>' +
@@ -659,8 +674,6 @@
     var body = document.getElementById('pnl-body');
     var footnote = document.getElementById('pnl-footnote');
     if (!body) return;
-    var label = document.getElementById('pnl-cal-label');
-    if (label) label.textContent = calLabel();
     // 分区容器：日历点击只更新选中态 + 明细区（局部更新，避免整段重绘闪烁）
     body.innerHTML =
       '<div id="pnl-trend-sec">' + renderTrend() + '</div>' +
@@ -669,6 +682,10 @@
       '<div class="pnl-divider"></div>' +
       '<div id="pnl-detail-sec">' + renderDetail() + '</div>';
     bindTrendHover();
+    // 2026-11-27 修复：日历月份标签必须在 innerHTML 重建之后设置（此前在重建前设置，
+    // 设到即将被销毁的旧节点上 → 新标签永远空白）
+    var label2 = document.getElementById('pnl-cal-label');
+    if (label2) label2.textContent = calLabel();
 
     var sum = periodSummary();
     var valueEl = document.getElementById('pnl-summary-value');
