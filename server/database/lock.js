@@ -20,6 +20,15 @@ const localLocks = new Set();
 /**
  * 将任意锁名稳定映射为 PostgreSQL advisory lock 需要的 [int4, int4]。
  * 使用 FNV-1a 变体哈希，保证同一名称在任意实例上得到相同键值。
+ *
+ * P0 修复（2026-11-30）：必须返回「有符号 int4」。
+ * pg_try_advisory_xact_lock($1, $2) 的参数会被 PG 推断为 integer（上限 2147483647），
+ * 而 `>>> 0` 产出的是无符号 32 位数（最大 4294967295）——'nav-sync:weekly' 的
+ * k1=3735971251 超界，BIND 阶段直接报
+ *   value "3735971251" is out of range for type integer
+ * 导致云端三个后台任务（daily/weekly/quarterly）全部锁失败、NAV 缺口永远无法回填。
+ * `| 0` 把哈希折叠进 [-2147483648, 2147483647]，仍是确定性纯函数（同输入同输出），
+ * 多实例间键值一致；advisory lock 对负数键完全合法。
  */
 function advisoryKey(name) {
   let h1 = 0x811c9dc5;
@@ -29,7 +38,7 @@ function advisoryKey(name) {
     h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
     h2 = Math.imul(h2 ^ (c + i * 31), 0x01000193) >>> 0;
   }
-  return [h1, h2];
+  return [h1 | 0, h2 | 0];
 }
 
 /**
@@ -53,8 +62,17 @@ async function withAdvisoryLock(name, fn) {
   const [k1, k2] = advisoryKey(name);
   const client = await acquireClient();
   try {
-    await client.query('BEGIN');
-    const res = await client.query('SELECT pg_try_advisory_xact_lock($1, $2) AS ok', [k1, k2]);
+    let res;
+    try {
+      await client.query('BEGIN');
+      res = await client.query('SELECT pg_try_advisory_xact_lock($1, $2) AS ok', [k1, k2]);
+    } catch (err) {
+      // P0 修复（2026-11-30）：BEGIN / 锁查询阶段抛错（如参数越界、连接抖动）时，
+      // 事务处于 aborted 状态——必须先 ROLLBACK 再 release，否则毒连接回流连接池，
+      // 后续复用者会报 25P02 "current transaction is aborted"。
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    }
     const ok = res.rows[0] && res.rows[0].ok === true;
     if (!ok) {
       // 另一实例已持有该锁：回滚事务（释放可能隐含的锁等待），本实例跳过

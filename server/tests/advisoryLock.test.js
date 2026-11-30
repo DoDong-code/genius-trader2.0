@@ -99,7 +99,7 @@ process.env.DATABASE_URL = 'postgres://fake/fake';
 process.env.PG_STATEMENT_TIMEOUT_MS = '15000';
 
 const dbAsync = require('../database/dbAsync');
-const { withAdvisoryLock } = require('../database/lock');
+const { withAdvisoryLock, advisoryKey } = require('../database/lock');
 const FakePool = require('pg').Pool;
 
 function setDefaults(d) {
@@ -148,4 +148,43 @@ test('withAdvisoryLock：不同锁名互不干扰', async () => {
   ]);
   assert.strictEqual(r1.acquired, true);
   assert.strictEqual(r2.acquired, true, '不同锁名应各自独立获取');
+});
+
+// P0 回归（2026-11-30）：pg_try_advisory_xact_lock($1,$2) 参数被 PG 推断为 integer，
+// advisoryKey 曾返回无符号 32 位数（'nav-sync:weekly' k1=3735971251 超出 int4 上限
+// 2147483647），BIND 阶段报 value "3735971251" is out of range for type integer，
+// 导致云端三个后台任务全部锁失败、NAV 缺口无法回填。修复后必须全部落在有符号 int4 内。
+test('advisoryKey：所有锁名键值必须落在有符号 int4 范围内', () => {
+  const INT4_MIN = -2147483648;
+  const INT4_MAX = 2147483647;
+  const names = ['nav-sync:daily', 'nav-sync:weekly', 'nav-sync:quarterly'];
+  const seen = new Set();
+  for (const name of names) {
+    const [k1, k2] = advisoryKey(name);
+    for (const k of [k1, k2]) {
+      assert.ok(Number.isInteger(k), `${name} 键值必须是整数`);
+      assert.ok(k >= INT4_MIN && k <= INT4_MAX, `${name} 键值 ${k} 超出 int4 范围`);
+      seen.add(k);
+    }
+  }
+  // 'nav-sync:weekly' 曾产出 3735971251（无符号），修复后应为同位模式的有符号值 -558996045
+  assert.strictEqual(advisoryKey('nav-sync:weekly')[0], -558996045);
+  // 确定性：同输入同输出（多实例间锁键必须一致）
+  assert.deepStrictEqual(advisoryKey('nav-sync:weekly'), advisoryKey('nav-sync:weekly'));
+  assert.ok(seen.size >= 4, '三个锁名至少应产生 4 个不同键值');
+});
+
+// P0 回归（2026-11-30）：BEGIN / 锁查询阶段抛错时，必须先 ROLLBACK 再 release，
+// 否则 aborted 事务的毒连接回流连接池，后续复用者报 25P02。
+test('withAdvisoryLock：锁查询失败时先 ROLLBACK 再释放连接', async () => {
+  setDefaults({ connectDelayMs: 0, failAllQueries: true });
+  dbAsync.__resetForTest();
+  await assert.rejects(
+    () => withAdvisoryLock('nav-sync:weekly', async () => 'A'),
+    (err) => err && /forced query error/.test(err.message)
+  );
+  const client = FakePool._last.lastClient;
+  assert.strictEqual(client.released, true, '失败后连接必须释放');
+  const rollbackAttempted = client.queries.some((q) => /^\s*ROLLBACK/i.test(q));
+  assert.ok(rollbackAttempted, 'release 前必须尝试 ROLLBACK 复位 aborted 事务');
 });
