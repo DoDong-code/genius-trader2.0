@@ -490,8 +490,11 @@ function stockSecIds(code) {
   return [stockSecId(input)];
 }
 
-async function fetchStockPayload(secid) {
+async function fetchStockPayload(secid, options = {}) {
   let lastError;
+  // attempts/timeout 可调（默认保持 2 次 × 8s；指数行情用收紧预算避免拖慢接口）
+  const attempts = Number.isFinite(Number(options.attempts)) ? Number(options.attempts) : 2;
+  const timeout = Number.isFinite(Number(options.timeout)) ? Number(options.timeout) : 8000;
   for (const base of [EASTMONEY_STOCK_API, EASTMONEY_STOCK_DELAY_API]) {
     const url = new URL('/api/qt/stock/get', base);
     url.searchParams.set('secid', secid);
@@ -507,8 +510,8 @@ async function fetchStockPayload(secid) {
       return JSON.parse(await fetchText(url, {
         accept: 'application/json,*/*',
         referer: 'https://quote.eastmoney.com/',
-        attempts: 2,
-        timeout: 8000
+        attempts,
+        timeout
       }));
     } catch (error) {
       lastError = error;
@@ -930,23 +933,14 @@ function safeJsonParse(source) {
   }
 }
 
-// 主要指数行情（东方财富 secid）
-const INDEX_SECIDS = {
-  '上证指数': '1.000001',
-  '沪深300': '1.000300',
-  '深证成指': '0.399001',
-  '科创50': '1.000688',
-  '创业板指': '0.399006',
-  '恒生科技': '124.HSTECH',
-  '纳斯达克': '100.NDX',
-  '标普500': '100.SPX'
-};
-
+// ── 指数行情多源竞速（2026-11-30） ──
+// 东财 push2 对 Render 海外出口 IP 屏蔽（2026-11-27 实测），指数路径整体移除东财；
+// 改为「腾讯 + 新浪」双源并行竞速：最先返回完整数据的源直接胜出（哪个快显示哪个），
+// 双源都不完整时按覆盖数择优并逐指数补位。单源超时 4s，接口最坏 ~4s、通常 ~1s。
 let indexQuotesCache = { data: null, at: 0 };
 const INDEX_CACHE_MS = 30 * 1000;
 
-// 腾讯行情兜底源（qt.gtimg.cn，s_ 简版格式）：东财对海外数据中心 IP 偶发屏蔽时使用。
-// 2026-11-27 实测 Render 上东财 push2 全线失败（股票回退 Yahoo、指数无兜底全空）。
+// 腾讯源（qt.gtimg.cn，s_ 简版格式，覆盖全部 8 个指数）。
 // 字段：~ 分隔，[3]=现价、[5]=涨跌幅(%)；GBK 编码经 utf8 解码中文名会乱码，但数字段为 ASCII 不受影响。
 const INDEX_TENCENT_CODES = {
   '上证指数': 's_sh000001',
@@ -955,20 +949,41 @@ const INDEX_TENCENT_CODES = {
   '科创50': 's_sh000688',
   '创业板指': 's_sz399006',
   '恒生科技': 's_hkHSTECH',
-  // 注意：东财 secid 100.NDX 实际返回纳斯达克【综合】指数值（2026-11-27 实测 23585.8 与
-  // 腾讯 usIXIC 完全一致，非纳斯达克100 的 26046.9）——兜底源用 s_usIXIC 对齐既有语义，
-  // 避免兜底切换时同一指数数值跳变。
+  // 纳斯达克语义口径：s_usIXIC = 纳斯达克【综合】指数（与东财旧口径 100.NDX 实际返回值一致，
+  // 非纳斯达克100 的 26046.9），避免换源后同一指数数值跳变。
   '纳斯达克': 's_usIXIC',
   '标普500': 's_usINX'
 };
+
+// 新浪源（hq.sinajs.cn，s_ 简版格式，A 股指数字段稳定：[1]=现价、[3]=涨跌幅%；必须带 Referer 否则 403）。
+// 仅覆盖 A 股 5 指数（港美股份式字段不稳，港美由腾讯负责）。
+const INDEX_SINA_CODES = {
+  '上证指数': 's_sh000001',
+  '沪深300': 's_sh000300',
+  '深证成指': 's_sz399001',
+  '科创50': 's_sh000688',
+  '创业板指': 's_sz399006'
+};
+
+const INDEX_NAMES = Object.keys(INDEX_TENCENT_CODES);
+// 单源返回 ≥5/8 视为"完整源"，可直接胜出；低于此值只能参与兜底补位
+const INDEX_MIN_OK = 5;
+
+function indexOkCount(entries) {
+  return Array.isArray(entries) ? entries.filter((e) => e && e.ok).length : 0;
+}
+
+function emptyIndexEntries() {
+  return INDEX_NAMES.map((name) => ({ name, price: null, changePercent: null, ok: false }));
+}
 
 async function fetchIndexQuotesTencent() {
   const codes = Object.values(INDEX_TENCENT_CODES).join(',');
   const text = await fetchText('https://qt.gtimg.cn/q=' + codes, {
     accept: 'text/plain,*/*',
     referer: 'https://gu.qq.com/',
-    timeout: 8000,
-    attempts: 2
+    timeout: 4000,
+    attempts: 1
   });
   const byCode = {};
   for (const m of String(text).matchAll(/v_(s_[A-Za-z0-9]+)="([^"]*)"/g)) {
@@ -987,39 +1002,85 @@ async function fetchIndexQuotesTencent() {
   });
 }
 
+async function fetchIndexQuotesSina() {
+  const codes = Object.values(INDEX_SINA_CODES).join(',');
+  const text = await fetchText('https://hq.sinajs.cn/list=' + codes, {
+    accept: 'text/plain,*/*',
+    referer: 'https://finance.sina.com.cn/',
+    timeout: 4000,
+    attempts: 1
+  });
+  const byCode = {};
+  for (const m of String(text).matchAll(/hq_str_(s_[a-z0-9]+)="([^"]*)"/g)) {
+    byCode[m[1]] = m[2].split(',');
+  }
+  return Object.entries(INDEX_SINA_CODES).map(([name, code]) => {
+    const f = byCode[code];
+    const price = f && Number.isFinite(Number(f[1])) ? Number(f[1]) : null;
+    const pct = f && Number.isFinite(Number(f[3])) ? Number(f[3]) : null;
+    return {
+      name,
+      price,
+      changePercent: pct !== null ? pct / 100 : null,
+      ok: price !== null
+    };
+  });
+}
+
+// 双源竞速：满额源（8/8）先到先胜出；达标但不满额的源先胜出时，给慢源一个短补位窗口，
+// 用慢源逐指数补齐缺失项；双源都结束仍无人达标 → 按覆盖数择优 + 互相补位。
+function raceIndexSources() {
+  const sources = [fetchIndexQuotesTencent(), fetchIndexQuotesSina()];
+  return new Promise((resolve) => {
+    let settled = false;
+    let graceTimer = null;
+    let pending = sources.length;
+    const results = [];
+    const FINISH = (entries) => { if (!settled) { settled = true; clearTimeout(graceTimer); resolve(entries); } };
+    const fillBest = () => {
+      const usable = results.slice().sort((a, b) => indexOkCount(b) - indexOkCount(a));
+      const best = usable[0] || emptyIndexEntries();
+      for (const other of usable.slice(1)) {
+        for (const row of other) {
+          const slot = best.find((e) => e.name === row.name);
+          if (slot) {
+            if (!slot.ok && row.ok) Object.assign(slot, row);
+          } else if (row.ok) {
+            // 胜出源缺失该指数条目（如新浪只有 A 股 5 个）→ 从其他源整条追加
+            best.push({ ...row });
+          }
+        }
+      }
+      // 保证输出始终含全部 8 个指数（缺失的如实 ok=false），并按固定顺序排列
+      for (const name of INDEX_NAMES) {
+        if (!best.some((e) => e.name === name)) best.push({ name, price: null, changePercent: null, ok: false });
+      }
+      best.sort((a, b) => INDEX_NAMES.indexOf(a.name) - INDEX_NAMES.indexOf(b.name));
+      FINISH(best);
+    };
+    sources.forEach((p) => {
+      p.then((v) => {
+        results.push(v);
+        if (settled) return;
+        if (indexOkCount(v) >= INDEX_NAMES.length) {
+          FINISH(v);
+        } else if (indexOkCount(v) >= INDEX_MIN_OK && graceTimer === null) {
+          // 达标但不满额：短暂等待慢源到齐后补位（最多 800ms，通常远小于此）
+          graceTimer = setTimeout(fillBest, 800);
+        }
+      }).catch(() => {}).finally(() => {
+        pending -= 1;
+        if (pending === 0) fillBest();
+      });
+    });
+  });
+}
+
 async function fetchIndexQuotes(force = false) {
   if (!force && indexQuotesCache.data && Date.now() - indexQuotesCache.at < INDEX_CACHE_MS) {
     return indexQuotesCache.data;
   }
-  const entries = await Promise.all(Object.entries(INDEX_SECIDS).map(async ([name, secid]) => {
-    try {
-      const payload = await fetchStockPayload(secid);
-      const data = payload && payload.data;
-      return {
-        name,
-        price: data && Number.isFinite(Number(data.f43)) ? Number(data.f43) : null,
-        // fltt=2 后 f170 已是百分数，转小数比例
-        changePercent: data && Number.isFinite(Number(data.f170)) ? Number(data.f170) / 100 : null,
-        ok: Boolean(data && Number.isFinite(Number(data.f43)))
-      };
-    } catch (error) {
-      return { name, price: null, changePercent: null, ok: false };
-    }
-  }));
-  // 兜底：东财全失败（如 IP 被屏蔽）→ 腾讯源整批重取，逐指数择优合并
-  const okCount = entries.filter((e) => e.ok).length;
-  if (okCount < entries.length) {
-    try {
-      const txEntries = await fetchIndexQuotesTencent();
-      if (Array.isArray(txEntries) && txEntries.length === entries.length) {
-        for (let i = 0; i < entries.length; i += 1) {
-          if (!entries[i].ok && txEntries[i].ok) entries[i] = txEntries[i];
-        }
-      }
-    } catch (error) {
-      console.warn('[marketService] tencent index fallback failed:', error.message);
-    }
-  }
+  const entries = await raceIndexSources();
   indexQuotesCache = { data: entries, at: Date.now() };
   return entries;
 }
@@ -1045,5 +1106,10 @@ module.exports = {
   fetchStockHistory,
   fetchIndexQuotes,
   fetchIndexQuotesTencent,
-  getLatestTradingDay
+  fetchIndexQuotesSina,
+  getLatestTradingDay,
+  // 测试专用：复位指数缓存状态（node --test 同文件用例共享模块实例）
+  __resetIndexCacheForTest() {
+    indexQuotesCache = { data: null, at: 0 };
+  }
 };

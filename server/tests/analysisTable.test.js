@@ -334,14 +334,8 @@ test('fetchStockQuote：fltt=2 下股票 2 位小数价格同样直读', async (
   assert.ok(Math.abs(q.change_percent - 0.0122) < 1e-9);
 });
 
-test('fetchIndexQuotes：指数价格 fltt=2 直读', async () => {
-  stubFetchOnce(() => JSON.stringify({ data: { f12: '000300', f14: '沪深300', f43: 3956.12, f57: '000300', f58: '沪深300', f170: 0.35 } }));
-  const rows = await marketService.fetchIndexQuotes(true);
-  const hs300 = rows.find(r => r.name === '沪深300' || r.price === 3956.12);
-  assert.ok(hs300, '应包含沪深300行');
-  assert.equal(hs300.price, 3956.12);
-  assert.ok(Math.abs(hs300.changePercent - 0.0035) < 1e-9);
-});
+// 2026-11-30：fetchIndexQuotes 的东财 fltt=2 用例随"指数去东财、改腾讯+新浪双源竞速"移除，
+// 指数行为契约见 server/tests/marketIndexSources.test.js。
 
 // ---------------------------------------------------------------------------
 // AI bundle 双路径（文本级新鲜度检查：防止遗漏 npm run build:ai）
