@@ -2365,3 +2365,77 @@ body.drawer-open{overflow:hidden}.drawer-backdrop{overscroll-behavior:contain}.d
 .list-section.holdings-section {
   margin-top: 0 !important;
 }
+
+/* ───────────── 2026-11-30 移动端统一间距规范：A = 16px ─────────────
+   规范值 A = 16px：所有模块上下间距 = 模块左右离屏幕距离（总览/持仓/AI分析/设置及所有页面）。
+   放在文件末尾以赢得同优先级级联（压制 688 块的 24px !important、534 块的 27px 等）。 */
+@media (max-width: 768px) {
+  /* 页面左右安全距离恒为 16px；≤390 旧规则的 10px 内边距归零，避免叠加成 26px */
+  .content {
+    width: calc(100% - 32px) !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+  /* 总资产卡（含 ID 级旧选择器同特异性覆盖） */
+  .kpis,
+  div#view-root > div.kpis {
+    margin-top: 0 !important;
+    margin-bottom: 16px !important;
+  }
+  /* 行情卡 */
+  .market-indices {
+    margin-bottom: 16px !important;
+  }
+  /* 今日建议卡 */
+  .today-advice-section {
+    margin-bottom: 16px !important;
+  }
+  /* 账户管理 / 持仓列表 / 其余 list-section（压制旧 24px !important） */
+  .list-section {
+    margin-top: 16px !important;
+    margin-bottom: 16px !important;
+  }
+  /* AI 分析页 panel：统一 16px（.panel 特异性压不过旧 ID 级规则，见下方精确覆盖） */
+  .analysis-page .panel {
+    margin-bottom: 16px !important;
+    margin-top: 0 !important;
+  }
+  /* AI 分析页底部网格（内联 gap:28px / margin-top:28px 归零，间距由 panel mb 提供） */
+  .analysis-page > div:not(.panel) {
+    gap: 0 !important;
+    margin-top: 0 !important;
+  }
+  /* 精确压制旧 ID 级规则（668 块 mb:14px / 701 块 mb:-2px），仅作用于分析页 */
+  div:nth-of-type(1) > main:nth-of-type(1) > div#view-root:nth-of-type(1) > section.analysis-page:nth-of-type(1) > div:nth-of-type(1),
+  div:nth-of-type(1) > main:nth-of-type(1) > div#view-root:nth-of-type(1) > section.analysis-page:nth-of-type(1) > div:nth-of-type(2) {
+    margin-bottom: 16px !important;
+  }
+  /* 设置页：panel 自身 margin 归零，间距完全由容器 flex gap 提供 = 16px（避免 16+16 叠加成 32px） */
+  .settings-page .panel {
+    margin-bottom: 0 !important;
+  }
+  .settings-page > div {
+    gap: 16px !important;
+  }
+  /* ── 2026-11-30 四项移动端修正 ── */
+  /* ① 账户 tab 与下方资产卡间距 = 16px（压制旧移动端 margin-bottom:0） */
+  .account-segmented {
+    margin-bottom: 16px !important;
+  }
+  /* 工具条与下方卡片 14px → 16px，与 A 统一；row-gap 归零避免与 tab mb16 叠加成 24 */
+  .portfolio-toolbar {
+    margin-bottom: 16px !important;
+    row-gap: 0 !important;
+  }
+  /* ② 账户管理白卡内边距恢复（大移动块 .list-section padding:0 !important 误伤致内容贴边出框） */
+  .list-section.account-section {
+    padding: 18px 16px 20px !important;
+  }
+  /* ⑤ 持仓页金额卡：压制旧 ID 级规则（708 块 mt6/mb6/pb22），
+     卡间灰隙 = 工具条 mb 16px，卡内底部留白与卡顶统一 20px */
+  div:nth-of-type(1) > main:nth-of-type(1) > div#view-root:nth-of-type(1) > div:nth-of-type(1) > section.portfolio-compact-summary:nth-of-type(1) {
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+    padding-bottom: 20px !important;
+  }
+}
