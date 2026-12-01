@@ -59,7 +59,7 @@ function buildFund(holding, options = {}) {
     transactions: [
       {
         type: 'buy',
-        amount,
+        amount: cost, // 首笔买入按真实投入（成本）记账，而非当前市值；后续加/减仓由同步差异推导
         date: operationDate
       }
     ]
