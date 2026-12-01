@@ -1,0 +1,189 @@
+/**
+ * AI 诊断真实进度服务（2026-12-01）：
+ * - /api/ai/analyze 在真实任务节点写入进度事件（内存 store，按 jobId 隔离）；
+ * - 前端诊断期间轮询 GET /api/ai/analyze-progress?jobId=xxx 获取快照（仅诊断期间，结束即停）；
+ * - 只记录系统真实执行的任务与数据获取状态（真实数量 / 真实失败原因），
+ *   禁止模板化「AI 思考过程」与固定定时器自动递增的假进度；
+ * - 百分比 = 真实已完成步骤数 / 总步骤数，绝不在任务未完成时跳到 100%。
+ *
+ * 传输方式：任务接口 + 轻量轮询（mp1 wx.request 无稳定 SSE；Web 同源复用同一方案）。
+ * 不引入新依赖、不增加 AI 请求次数、不破坏无 jobId 的旧调用方（进度为纯 additive）。
+ */
+
+// 步骤定义（与 /api/ai/analyze 真实执行顺序一一对应，禁止虚构步骤）：
+// 1. holdings     读取账户持仓（getOrBuildAnalysisData：账户选择 + 逐基金增强构建）
+// 2. history      获取基金历史数据（逐基金 history/performance/benchmark，含单只失败明细）
+// 3. transactions 整理交易记录（真实 transactions 统计）
+// 4. risk         分析持仓风险（组合仓位 / 行业集中度 / 浮亏汇总，全部来自构建结果真实计算）
+// 5. ai           提交 AI 模型分析（provider/model 真实值；等待期间只有真实耗时，无伪进度）
+// 6. report       生成诊断报告（解析 + 归一化 + 逐只补齐）
+const PROGRESS_STEPS = [
+  { key: 'holdings', title: '读取账户持仓' },
+  { key: 'history', title: '获取基金历史数据' },
+  { key: 'transactions', title: '整理交易记录' },
+  { key: 'risk', title: '分析持仓风险' },
+  { key: 'ai', title: '提交 AI 模型分析' },
+  { key: 'report', title: '生成诊断报告' }
+];
+
+const JOB_TTL_MS = 10 * 60 * 1000;   // 任务快照保留 10 分钟（诊断结束后前端仍可拉最终状态）
+const JOB_MAX = 100;                  // 防止异常流量撑爆内存
+
+const jobs = new Map(); // jobId -> job
+
+function pruneJobs(now) {
+  for (const [id, job] of jobs) {
+    if (now - job.createdAt > JOB_TTL_MS) jobs.delete(id);
+  }
+  while (jobs.size > JOB_MAX) {
+    const oldest = jobs.keys().next().value;
+    if (oldest === undefined) break;
+    jobs.delete(oldest);
+  }
+}
+
+function createProgressJob(jobId, meta) {
+  const now = Date.now();
+  pruneJobs(now);
+  const job = {
+    jobId: String(jobId),
+    provider: (meta && meta.provider) || '',
+    model: (meta && meta.model) || '',
+    status: 'running', // running | success | failed
+    createdAt: now,
+    startedAt: now,
+    finishedAt: null,
+    // 单只基金获取进度（history 步骤真实计数）：{ done, failed, total, failedList: [{name, code, reason}] }
+    fundProgress: { done: 0, failed: 0, total: 0, failedList: [] },
+    steps: PROGRESS_STEPS.map(s => ({
+      key: s.key,
+      title: s.title,
+      status: 'pending', // pending | running | done | failed
+      detail: ''
+    }))
+  };
+  jobs.set(job.jobId, job);
+  return job;
+}
+
+function getJob(jobId) {
+  return jobs.get(String(jobId || '')) || null;
+}
+
+function findStep(job, key) {
+  return job.steps.find(s => s.key === key) || null;
+}
+
+function setStepRunning(jobId, key, detail) {
+  const job = getJob(jobId);
+  if (!job) return;
+  const step = findStep(job, key);
+  if (!step) return;
+  step.status = 'running';
+  if (detail !== undefined && detail !== null) step.detail = String(detail);
+}
+
+function setStepDetail(jobId, key, detail) {
+  const job = getJob(jobId);
+  if (!job) return;
+  const step = findStep(job, key);
+  if (!step) return;
+  step.detail = String(detail === undefined || detail === null ? '' : detail);
+}
+
+function setStepDone(jobId, key, detail) {
+  const job = getJob(jobId);
+  if (!job) return;
+  const step = findStep(job, key);
+  if (!step) return;
+  step.status = 'done';
+  if (detail !== undefined && detail !== null) step.detail = String(detail);
+}
+
+function setStepFailed(jobId, key, detail) {
+  const job = getJob(jobId);
+  if (!job) return;
+  const step = findStep(job, key);
+  if (!step) return;
+  step.status = 'failed';
+  if (detail !== undefined && detail !== null) step.detail = String(detail);
+}
+
+function finishJob(jobId, status) {
+  const job = getJob(jobId);
+  if (!job) return;
+  job.status = status === 'success' ? 'success' : 'failed';
+  job.finishedAt = Date.now();
+}
+
+/** 单只基金历史数据进度（真实计数；失败带具体基金简称与原因） */
+function updateFundProgress(jobId, event) {
+  const job = getJob(jobId);
+  if (!job) return;
+  const fp = job.fundProgress;
+  if (event && event.type === 'init') {
+    fp.total = Math.max(0, Number(event.total) || 0);
+    return;
+  }
+  if (event && event.type === 'fund-done') {
+    fp.done += 1;
+    return;
+  }
+  if (event && event.type === 'fund-failed') {
+    fp.failed += 1;
+    if (fp.failedList.length < 30) {
+      fp.failedList.push({
+        name: String((event && event.name) || ''),
+        code: String((event && event.code) || ''),
+        reason: String((event && event.reason) || '未知原因')
+      });
+    }
+  }
+}
+
+/**
+ * 快照（前端轮询返回体）：
+ * - doneCount/pct 只按真实 done 状态的步骤计数；failed 步骤不计入完成、不推进百分比；
+ * - elapsedSec 为真实耗时（含 AI 等待期间），等待中的 AI 步骤不产生任何伪进度。
+ */
+function getProgressSnapshot(jobId) {
+  const job = getJob(jobId);
+  if (!job) return null;
+  const now = Date.now();
+  const elapsedSec = Math.max(0, Math.round(((job.finishedAt || now) - job.startedAt) / 1000));
+  const doneCount = job.steps.filter(s => s.status === 'done').length;
+  const failedCount = job.steps.filter(s => s.status === 'failed').length;
+  const totalCount = job.steps.length;
+  return {
+    success: true,
+    jobId: job.jobId,
+    status: job.status,
+    provider: job.provider,
+    model: job.model,
+    elapsedSec,
+    doneCount,
+    failedCount,
+    totalCount,
+    pct: Math.round((doneCount / totalCount) * 100),
+    fundProgress: {
+      done: job.fundProgress.done,
+      failed: job.fundProgress.failed,
+      total: job.fundProgress.total,
+      failedList: job.fundProgress.failedList.slice()
+    },
+    steps: job.steps.map(s => ({ key: s.key, title: s.title, status: s.status, detail: s.detail }))
+  };
+}
+
+module.exports = {
+  PROGRESS_STEPS,
+  createProgressJob,
+  getJob,
+  setStepRunning,
+  setStepDetail,
+  setStepDone,
+  setStepFailed,
+  finishJob,
+  updateFundProgress,
+  getProgressSnapshot
+};

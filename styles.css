@@ -49,3 +49,38 @@ button{min-width:1em}
 .asm-topp-fund{margin:0;font-size:14px;font-weight:650;color:#1d1d1f}
 .asm-topp-row{margin:6px 0 0;font-size:12.5px;color:#3a3a3c;line-height:1.5}
 .asm-topp-k{display:inline-block;min-width:64px;color:#86868b;font-size:12px}
+
+/* ── AI 诊断真实进度面板（2026-12-01；步骤状态来自服务端真实任务节点，禁假进度） ── */
+.pg-panel{margin-top:12px}
+.pg-status{font-size:12px;font-weight:600}
+.pg-status-running{color:#1764ff}
+.pg-status-success{color:#0e9976}
+.pg-status-failed{color:#e62c3b}
+.pg-bar-row{display:flex;align-items:center;gap:10px;margin-top:10px}
+.pg-bar{flex:1;height:6px;background:rgba(0,0,0,.07);border-radius:999px;overflow:hidden}
+.pg-bar-fill{height:100%;background:#1764ff;border-radius:999px;transition:width 300ms ease}
+.pg-count{font-size:11.5px;color:#86868b;flex-shrink:0;font-variant-numeric:tabular-nums}
+.pg-steps{margin-top:12px;padding-left:10px;border-left:2px solid rgba(0,0,0,.07);display:flex;flex-direction:column;gap:12px}
+.pg-step{display:flex;flex-direction:column;gap:3px}
+.pg-step-head{display:flex;align-items:center;gap:7px}
+.pg-dot{width:7px;height:7px;border-radius:50%;background:#c7c7cc;flex-shrink:0}
+.pg-dot.running{background:#1764ff;animation:thinkPulse 1.2s ease-in-out infinite}
+.pg-dot.done{background:#0e9976}
+.pg-dot.failed{background:#e62c3b}
+.pg-step-title{font-size:13px;font-weight:600;color:#1d1d1f}
+.pg-step-running .pg-step-title{color:#1764ff}
+.pg-step-failed .pg-step-title{color:#e62c3b}
+.pg-step-done{opacity:.72}
+.pg-step-status{font-size:11px;color:#86868b;margin-left:auto;flex-shrink:0}
+.pg-step-detail{font-size:12px;color:#6e6e73;line-height:1.6;white-space:pre-wrap;word-break:break-word;padding-left:13px}
+.pg-step-failed .pg-step-detail{color:#e62c3b}
+.pg-retry-hint{margin-top:12px;font-size:12px;color:#e62c3b;background:rgba(230,44,59,.06);border:1px solid rgba(230,44,59,.18);border-radius:10px;padding:8px 12px}
+
+/* ── 按钮内部进度条（2026-12-01：5 个按钮统一「原按钮内置进度条」；fill 用 currentColor 适配蓝底/白底按钮） ── */
+.bp-active{position:relative!important;overflow:hidden!important}
+.bp-label{display:inline-block;max-width:100%;white-space:nowrap}
+.bp-track{position:absolute;left:0;right:0;bottom:0;height:3px;overflow:hidden;border-radius:2px;background:rgba(128,128,128,.2)}
+.bp-fill{display:block;height:100%;width:0;background:currentColor;border-radius:2px;transition:width .3s ease}
+.bp-fill.bp-ind{width:38%;animation:bpInd 1.25s ease-in-out infinite}
+@keyframes bpInd{from{transform:translateX(-120%)}to{transform:translateX(300%)}}
+@media(prefers-reduced-motion:reduce){.bp-fill.bp-ind{animation:none;width:50%}}

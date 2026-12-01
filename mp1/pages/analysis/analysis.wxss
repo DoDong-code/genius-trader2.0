@@ -878,3 +878,119 @@
   color: #3a3a3c;
   line-height: 1.5;
 }
+
+/* ── AI 诊断真实进度面板（2026-12-01；步骤状态来自服务端真实任务节点，禁假进度） ── */
+.pg-panel {
+  margin-top: 20rpx;
+  background: #f7f7f9;
+  border: 1rpx solid rgba(0, 0, 0, 0.06);
+  border-radius: 16rpx;
+  padding: 20rpx 24rpx;
+}
+.pg-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.pg-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #6e6e73;
+}
+.pg-status {
+  font-size: 22rpx;
+  font-weight: 600;
+}
+.pg-status-running { color: #1764ff; }
+.pg-status-success { color: #0e9976; }
+.pg-status-failed { color: #e62c3b; }
+.pg-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-top: 16rpx;
+}
+.pg-bar {
+  flex: 1;
+  height: 10rpx;
+  background: rgba(0, 0, 0, 0.07);
+  border-radius: 999rpx;
+  overflow: hidden;
+}
+.pg-bar-fill {
+  height: 100%;
+  background: #1764ff;
+  border-radius: 999rpx;
+  transition: width 300ms ease;
+}
+.pg-count {
+  font-size: 20rpx;
+  color: #86868b;
+  flex-shrink: 0;
+}
+.pg-steps {
+  margin-top: 20rpx;
+  padding-left: 16rpx;
+  border-left: 2rpx solid rgba(0, 0, 0, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+}
+.pg-step {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+.pg-step-head {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+.pg-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: #c7c7cc;
+  flex-shrink: 0;
+}
+.pg-dot.running {
+  background: #1764ff;
+  animation: pgPulse 1.2s ease-in-out infinite;
+}
+@keyframes pgPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.pg-dot.done { background: #0e9976; }
+.pg-dot.failed { background: #e62c3b; }
+.pg-step-title {
+  font-size: 25rpx;
+  font-weight: 600;
+  color: #1d1d1f;
+}
+.pg-step-running .pg-step-title { color: #1764ff; }
+.pg-step-failed .pg-step-title { color: #e62c3b; }
+.pg-step-done { opacity: 0.72; }
+.pg-step-status {
+  font-size: 20rpx;
+  color: #86868b;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.pg-step-detail {
+  font-size: 22rpx;
+  color: #6e6e73;
+  line-height: 1.6;
+  padding-left: 22rpx;
+  word-break: break-all;
+}
+.pg-step-failed .pg-step-detail { color: #e62c3b; }
+.pg-retry-hint {
+  margin-top: 18rpx;
+  font-size: 22rpx;
+  color: #e62c3b;
+  background: rgba(230, 44, 59, 0.06);
+  border: 1rpx solid rgba(230, 44, 59, 0.18);
+  border-radius: 12rpx;
+  padding: 14rpx 20rpx;
+}

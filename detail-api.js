@@ -555,6 +555,20 @@
       if (recordRefreshBtn) {
         recordRefreshBtn.hidden = !(record === 'nav' || record === 'holdings');
         recordRefreshBtn.textContent = record === 'nav' ? '更新净值' : '更新持仓';
+        // 2026-12-01：更新净值 / 更新持仓独立进度状态（backdrop._recordRefreshStates）。
+        // 切 Tab 时按「当前 Tab 自己的真实状态」渲染进度条，互不残留、互不干扰；
+        // 任一更新进行中时按钮置灰防重复点击（单飞守卫，避免同基金并发全量刷新）。
+        const states = backdrop._recordRefreshStates;
+        const anyRunning = Boolean(states && (states.nav || states.holdings));
+        if (window.btnProgress) {
+          if (states && states[record]) {
+            window.btnProgress.start(recordRefreshBtn, '更新中…', null);
+          } else {
+            if (window.btnProgress.isActive(recordRefreshBtn)) window.btnProgress.stop(recordRefreshBtn);
+            recordRefreshBtn.textContent = record === 'nav' ? '更新净值' : '更新持仓';
+          }
+        }
+        recordRefreshBtn.disabled = anyRunning;
       }
       let markup;
       if (record === 'nav') markup = navHistoryMarkup(history);
@@ -588,9 +602,12 @@
         if (recordRefreshBtn.disabled) return;
         const record = backdrop._activeRecord;
         if (record !== 'nav' && record !== 'holdings') return;
-        recordRefreshBtn.disabled = true;
-        const previousText = recordRefreshBtn.textContent;
-        recordRefreshBtn.textContent = '更新中…';
+        // 独立进度状态：nav / holdings 各自维护；单飞守卫——已有更新进行中时不发第二个请求
+        const states = backdrop._recordRefreshStates || (backdrop._recordRefreshStates = { nav: false, holdings: false });
+        if (states.nav || states.holdings) return;
+        states[record] = true;
+        if (window.btnProgress) window.btnProgress.start(recordRefreshBtn, '更新中…', null);
+        else { recordRefreshBtn.disabled = true; recordRefreshBtn.textContent = '更新中…'; }
         try {
           const response = await fetch(`${getApiBase()}/api/fund/${fund.code}?refresh=1`);
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -626,8 +643,12 @@
             window.showToast(`更新失败：${err.message}`, 'error');
           }
         } finally {
+          states[record] = false;
+          // 结束时按「当前激活 Tab」恢复按钮（期间用户可能已切 Tab，进度状态互不残留）
+          if (window.btnProgress && window.btnProgress.isActive(recordRefreshBtn)) window.btnProgress.stop(recordRefreshBtn);
+          const currentRecord = backdrop._activeRecord === 'holdings' ? 'holdings' : 'nav';
+          recordRefreshBtn.textContent = currentRecord === 'nav' ? '更新净值' : '更新持仓';
           recordRefreshBtn.disabled = false;
-          recordRefreshBtn.textContent = previousText;
         }
       });
     }

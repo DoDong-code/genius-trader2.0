@@ -39,7 +39,8 @@
             <text class="status-update">数据：{{dateStr}}</text>
           </view>
         </view>
-        <view class="refresh-circle-btn {{refreshing ? 'is-refreshing' : ''}}" bindtap="onRefreshClick">
+        <view class="refresh-circle-btn {{refreshing ? 'is-refreshing bp-active' : ''}}" bindtap="onRefreshClick">
+          <view wx:if="{{refreshing}}" class="refresh-ring"/>
           <text class="refresh-arrow {{refreshing ? 'is-spinning' : ''}}">↻</text>
         </view>
       </view>

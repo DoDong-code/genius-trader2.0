@@ -727,6 +727,16 @@ async function _buildAnalysisPortfolio(userId, options = {}) {
   }
 
   const accountFunds = Array.isArray(target.funds) ? target.funds : [];
+  // 真实进度回调（可选，additive；诊断进度面板用）：只在真实任务节点触发，不虚构任何事件
+  const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+  if (onProgress) {
+    onProgress({
+      type: 'account',
+      accountName: target.name,
+      fundCount: accountFunds.length,
+      totalValue: accountFunds.reduce((s, f) => s + (Number(f.amount) || 0), 0)
+    });
+  }
   const strategy = parseStrategy(target.strategy);
   const totalValue = accountFunds.reduce((s, f) => s + (Number(f.amount) || 0), 0);
   // 真实持仓重合判定（每账户一次，循环内复用；同时产出重合明细与前十大摘要）
@@ -797,10 +807,18 @@ async function _buildAnalysisPortfolio(userId, options = {}) {
       base.allocation = fundMetrics.buildAllocation(code, overlapMap.get(code) === undefined ? null : overlapMap.get(code));
       base.topHoldings = topHoldingsMap.get(code) === undefined ? null : topHoldingsMap.get(code);
       base.overlapDetail = formatOverlapDetail(detailMap.get(code) === undefined ? null : detailMap.get(code));
+      // 真实进度：该基金历史数据缺失（不中断整体构建），失败明细（简称+原因）随进度事件上报
+      if (onProgress) {
+        onProgress({ type: 'fund-failed', code: String(code), name: base.name || String(code), reason: (e && e.message) || '历史数据读取失败' });
+      }
     }
     const fundMeta = await requestMemo(`fund:${code}`, () => getFund(code)) || {};
     if (!base.name || base.name === String(fund.code)) base.name = fundMeta.fund_name || base.name;
     if (!base.type || base.type === '基金') base.type = fundMeta.fund_type || base.type;
+    // 真实进度：该基金全部增强数据构建完成
+    if (onProgress) {
+      onProgress({ type: 'fund-done', code: String(code), name: base.name || String(code) });
+    }
     return base;
   });
 

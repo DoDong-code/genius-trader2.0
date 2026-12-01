@@ -637,6 +637,15 @@ async function handleFundApi(request, response, url) {
             `[${new Date().toISOString()}] /api/ai/analyze 收到请求. provider=${config.provider} model=${config.model} hasKey=${!!(config.apiKey)} keyLen=${(config.apiKey||'').length}\n`);
         } catch (e) {}
 
+        // 真实诊断进度（2026-12-01，additive）：前端传 jobId 时记录真实任务进度，
+        // 前端诊断期间轮询 GET /api/ai/analyze-progress?jobId=xxx；无 jobId 的旧调用方完全不受影响。
+        const jobId = body && body.jobId ? String(body.jobId) : null;
+        const prog = jobId ? require('../services/aiProgressService') : null;
+        if (prog) {
+          prog.createProgressJob(jobId, { provider: config.provider, model: config.model });
+          prog.setStepRunning(jobId, 'holdings', '正在读取账户信息……');
+        }
+
         // 统一数据源：与持仓页面、外部分析 API 一致（服务端按当前登录用户构建）
         // 2026-10-21：内部 AI 改走 getOrBuildAnalysisData 统一构建入口——与外部 AI
         // 共用同一份标准 JSON 与 5 分钟跨请求共享缓存（命中时不再重复估值链/历史/基准计算）。
@@ -646,6 +655,34 @@ async function handleFundApi(request, response, url) {
         const { getOrBuildAnalysisData } = require('../services/portfolioAnalysisService');
         let portfolio;
         let dataNotice = null; // additive：构建失败原因随响应暴露（不破坏前端契约），杜绝静默回退伪装成「AI 数据缺失」
+        // 逐基金真实进度（仅 jobId 存在时接线；计数在闭包内维护，detail 实时更新）
+        let fundTotal = 0, fundDoneN = 0, fundFailN = 0;
+        const failedFunds = [];
+        const progressOptions = prog ? {
+          onProgress: ev => {
+            try {
+              if (!ev) return;
+              if (ev.type === 'account') {
+                fundTotal = Math.max(0, Number(ev.fundCount) || 0);
+                prog.updateFundProgress(jobId, { type: 'init', total: fundTotal });
+                prog.setStepDetail(jobId, 'holdings',
+                  `账户「${ev.accountName}」共 ${fundTotal} 只基金，持仓总额 ¥${Number(ev.totalValue || 0).toLocaleString('zh-CN')}，正在逐只构建分析数据...`);
+                prog.setStepRunning(jobId, 'history', `正在获取 ${fundTotal} 只基金的历史净值与指标... 0/${fundTotal}`);
+              } else if (ev.type === 'fund-done') {
+                fundDoneN += 1;
+                prog.updateFundProgress(jobId, ev);
+                prog.setStepDetail(jobId, 'history',
+                  `已完成 ${fundDoneN + fundFailN}/${fundTotal} 只基金（近1/3/6/12月收益、回撤、波动率、基准超额）`);
+              } else if (ev.type === 'fund-failed') {
+                fundFailN += 1;
+                failedFunds.push(`${ev.name || ev.code}（${ev.reason || '历史数据读取失败'}）`);
+                prog.updateFundProgress(jobId, ev);
+                prog.setStepDetail(jobId, 'history',
+                  `已完成 ${fundDoneN + fundFailN}/${fundTotal} 只基金；历史数据缺失：${failedFunds.join('、')}`);
+              }
+            } catch (_e) { /* 进度事件绝不影响诊断主流程 */ }
+          }
+        } : {};
         try {
           // 修复账户错配：优先采用前端当前选中的账户名（body.portfolio.account），
           // 避免「前端选中默认账户(5万+)，AI 却分析了另一只账户」的错配。
@@ -653,18 +690,93 @@ async function handleFundApi(request, response, url) {
           // timeoutMs=90000：生产构建（历史回填/估值链）常超默认 20s（与 analysis-export 同根因），
           // 超时抛错会触发前端兜底数据（仅 5 个基础字段），AI 将报「成本/业绩/重仓均未提供」。
           const reqAccount = (body && body.portfolio && body.portfolio.account) || null;
-          let entry = await getOrBuildAnalysisData(userId, reqAccount ? { account: reqAccount, timeoutMs: 90000 } : { useActive: true, timeoutMs: 90000 });
+          let entry = await getOrBuildAnalysisData(userId, Object.assign(
+            reqAccount ? { account: reqAccount, timeoutMs: 90000 } : { useActive: true, timeoutMs: 90000 },
+            progressOptions
+          ));
           portfolio = entry.portfolio;
           // 显式账户未匹配到（name 不一致等边缘情况）时回退 useActive，保证分析不中断
           if (reqAccount && (!portfolio || !portfolio.account)) {
-            entry = await getOrBuildAnalysisData(userId, { useActive: true, timeoutMs: 90000 });
+            entry = await getOrBuildAnalysisData(userId, Object.assign({ useActive: true, timeoutMs: 90000 }, progressOptions));
             portfolio = entry.portfolio;
+          }
+
+          // ── 真实进度：数据构建完成节点（holdings/history/transactions/risk 全部基于真实构建结果）──
+          if (prog && portfolio && Array.isArray(portfolio.holdings)) {
+            const _funds = portfolio.holdings;
+            const _totalValue = (_funds || []).reduce((s, f) => s + (Number(f.amount) || 0), 0);
+            const _cacheState = entry && entry.cacheState ? entry.cacheState : 'miss';
+            const _cacheNote = _cacheState === 'hit'
+              ? '（命中 5 分钟共享缓存，直接复用上次构建结果，未重新获取数据）'
+              : (_cacheState === 'shared' ? '（与其他诊断请求共用同一次构建）'
+                : '（历史净值/业绩/基准数据来自数据库，窗口不足时已自动增量回补）');
+            prog.setStepDone(jobId, 'holdings',
+              `已读取 ${_funds.length} 只基金，持仓总额 ¥${_totalValue.toLocaleString('zh-CN')}${_cacheNote}`);
+
+            const _failNote = failedFunds.length ? `；历史数据缺失：${failedFunds.join('、')}` : '';
+            prog.setStepDone(jobId, 'history',
+              fundTotal > 0
+                ? `已完成 ${fundDoneN + fundFailN}/${fundTotal} 只基金（近1/3/6/12月收益、最大回撤、波动率、基准超额${_cacheState === 'hit' ? '，命中缓存未重新获取' : ''}）${_failNote}`
+                : ((_cacheState === 'hit' || _cacheState === 'shared')
+                  ? '命中 5 分钟共享缓存，历史指标复用上次诊断的真实获取结果，本次未重新获取'
+                  : '数据来自前端基础数据，未执行逐基金历史获取'));
+
+            // 交易记录真实统计（transactions 来自第三方同步推导与用户记账）
+            let _txnBuy = 0, _txnSell = 0;
+            (_funds || []).forEach(f => {
+              (Array.isArray(f.transactions) ? f.transactions : []).forEach(t => {
+                if (/买|加|申购|定投|入|buy/i.test(t && t.type || '')) _txnBuy += 1;
+                else if (/卖|减|赎|出|清|sell/i.test(t && t.type || '')) _txnSell += 1;
+              });
+            });
+            const _txnTotal = _txnBuy + _txnSell;
+            prog.setStepDone(jobId, 'transactions', _txnTotal > 0
+              ? `已读取 ${_txnTotal} 笔交易（买入/加仓 ${_txnBuy} 笔、卖出/减仓 ${_txnSell} 笔），已生成近期加减仓摘要`
+              : '暂无交易记录（近期加减仓摘要将如实标注「无交易记录」，不编造交易信号）');
+
+            // 组合风险真实汇总（全部来自构建结果，缺失项如实跳过）
+            try {
+              const _riskParts = [];
+              const _sectorAgg = {};
+              let _profitSum = 0, _profitKnown = false;
+              (_funds || []).forEach(f => {
+                const _amt = Number(f.amount) || 0;
+                const _sec = (f.allocation && f.allocation.sector) || f.direction || f.type || '未分类';
+                _sectorAgg[_sec] = (_sectorAgg[_sec] || 0) + _amt;
+                if (Number.isFinite(Number(f.profit))) { _profitSum += Number(f.profit); _profitKnown = true; }
+              });
+              if (_totalValue > 0) {
+                const _topSector = Object.keys(_sectorAgg).sort((a, b) => _sectorAgg[b] - _sectorAgg[a])[0];
+                if (_topSector) {
+                  _riskParts.push(`最大板块「${_topSector}」占比 ${((_sectorAgg[_topSector] / _totalValue) * 100).toFixed(1)}%`);
+                }
+              }
+              if (_profitKnown) {
+                _riskParts.push(`组合合计${_profitSum >= 0 ? '浮盈' : '浮亏'} ¥${Math.abs(Math.round(_profitSum)).toLocaleString('zh-CN')}`);
+              }
+              const _mddWorst = (_funds || [])
+                .filter(f => f.performance && Number.isFinite(Number(f.performance.maxDrawdown1y)))
+                .sort((a, b) => Number(b.performance.maxDrawdown1y) - Number(a.performance.maxDrawdown1y))[0];
+              if (_mddWorst) {
+                _riskParts.push(`近1年最大回撤最深：${_mddWorst.name || _mddWorst.code}（${(Number(_mddWorst.performance.maxDrawdown1y) * 100).toFixed(2)}%）`);
+              }
+              prog.setStepDone(jobId, 'risk', `已完成组合风险数据整理：${_riskParts.length ? _riskParts.join('；') : '组合风险字段数据不足'}`);
+            } catch (_re) {
+              prog.setStepDone(jobId, 'risk', '已完成组合风险数据整理（部分风险字段缺失，已如实标注）');
+            }
           }
         } catch (err) {
           // 兜底：使用客户端提供的结构，不破坏现有功能；失败原因必须可见（日志 + dataNotice）
           console.error('[ai/analyze] 服务端分析数据构建失败，回退前端基础数据:', err && err.message);
           dataNotice = `服务端完整数据构建失败（${(err && err.message) || '未知错误'}），本次诊断基于前端基础数据（无成本/业绩/回撤/重仓明细）`;
           portfolio = body.portfolio;
+          // 真实进度：构建失败的阶段必须如实标注为失败（不得伪装成功）
+          if (prog) {
+            prog.setStepFailed(jobId, 'holdings', `服务端完整数据构建失败：${(err && err.message) || '未知错误'}`);
+            prog.setStepFailed(jobId, 'history', '未执行：服务端数据构建失败，本次基于前端基础数据');
+            prog.setStepFailed(jobId, 'transactions', '未执行：服务端数据构建失败，本次基于前端基础数据');
+            prog.setStepFailed(jobId, 'risk', '未执行：服务端数据构建失败，本次基于前端基础数据');
+          }
         }
         if (body && body.userQuery) {
           // 浅拷贝挂载 userQuery：共享缓存对象一律只读，禁止原地修改（否则污染其他调用方）
@@ -673,8 +785,16 @@ async function handleFundApi(request, response, url) {
 
         const ai = loadAiBundle();
         if (!ai) {
+          if (prog) {
+            prog.setStepFailed(jobId, 'ai', 'AI 服务暂不可用（构建产物缺失，请先执行 npm run build:ai）');
+            prog.finishJob(jobId, 'failed');
+          }
           sendJson(response, 503, { success: false, error: 'AI 服务暂不可用（构建产物缺失，请先执行 npm run build:ai）' });
           return true;
+        }
+        const aiStartMs = Date.now();
+        if (prog) {
+          prog.setStepRunning(jobId, 'ai', `正在向 ${config.provider || 'AI'} / ${config.model || '模型'} 提交诊断数据……`);
         }
         try {
           const analysis = await ai.analyzePortfolio(portfolio, config);
@@ -720,12 +840,28 @@ async function handleFundApi(request, response, url) {
             fs.appendFileSync(path.join(__dirname, '..', 'ai-trace.log'),
               `[${new Date().toISOString()}] AI 成功. keys=${Object.keys(analysis).join(',')} suggestions=${Array.isArray(analysis.suggestions) ? analysis.suggestions.length : 'N/A'} firstCode=${analysis.suggestions && analysis.suggestions[0] && analysis.suggestions[0].code}\n`);
           } catch (e) {}
+          // 真实进度：AI 返回 → 报告生成（解析/归一化/逐只补齐已在上方完成）
+          if (prog) {
+            const _aiWaitSec = Math.round((Date.now() - aiStartMs) / 1000);
+            prog.setStepDone(jobId, 'ai', `模型已返回结果（等待 ${_aiWaitSec} 秒）`);
+            const _sugg = Array.isArray(analysis.suggestions) ? analysis.suggestions : [];
+            const _unanalyzed = _sugg.filter(s => s && (s.unanalyzed || s.action === 'unanalyzed')).length;
+            prog.setStepDone(jobId, 'report',
+              `诊断成功：${_sugg.length} 只基金完成分析${_unanalyzed > 0 ? `，${_unanalyzed} 只 AI 未返回已标记「未完成分析」` : ''}，结果已更新到页面`);
+            prog.finishJob(jobId, 'success');
+          }
           sendJson(response, 200, dataNotice ? { success: true, analysis, dataNotice } : { success: true, analysis });
         } catch (err) {
           try {
             fs.appendFileSync(path.join(__dirname, '..', 'ai-trace.log'),
               `[${new Date().toISOString()}] AI 失败: ${err.message}\n`);
           } catch (e) {}
+          // 真实进度：AI 请求/解析失败 → ai 步骤标注具体原因（报告步骤未执行）
+          if (prog) {
+            prog.setStepFailed(jobId, 'ai', `AI 请求失败（${Math.round((Date.now() - aiStartMs) / 1000)} 秒后）：${(err && err.message) || '未知错误'}`);
+            prog.setStepFailed(jobId, 'report', '未执行：AI 模型未返回有效结果');
+            prog.finishJob(jobId, 'failed');
+          }
           sendJson(response, 500, { success: false, error: err.message });
         }
         return true;
@@ -748,6 +884,19 @@ async function handleFundApi(request, response, url) {
   }
 
   if (request.method !== 'GET') return false;
+
+  // AI 诊断进度快照（诊断期间前端轻量轮询；jobId 由前端每次诊断随机生成，进度内容不含密钥）。
+  // 仅诊断期间轮询，诊断结束/失败后前端立即停止；服务端快照 10 分钟后自动过期。
+  if (url.pathname === '/api/ai/analyze-progress') {
+    const { getProgressSnapshot } = require('../services/aiProgressService');
+    const snapshot = getProgressSnapshot(url.searchParams.get('jobId'));
+    if (!snapshot) {
+      sendJson(response, 404, { success: false, error: '进度任务不存在或已过期' });
+      return true;
+    }
+    sendJson(response, 200, snapshot);
+    return true;
+  }
 
   if (url.pathname === '/api/market/status') {
     const { isTradingDay, shanghaiDateString } = require('../services/marketService');

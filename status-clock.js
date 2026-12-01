@@ -197,10 +197,25 @@
     var button = event.target.closest('[data-action="refresh-fund-data"]');
     if (!button) return;
     event.preventDefault();
-    if (button.disabled) return;
-    button.disabled = true;
+    if (button.disabled || (window.btnProgress && window.btnProgress.isActive(button))) return;
+    // 两条并行任务（指数 + 今日净值）无有意义中间百分比 → 动态加载条（不伪造百分比）
+    if (window.btnProgress) {
+      window.btnProgress.start(button, '刷新中…', null);
+    } else {
+      button.disabled = true;
+      button.querySelector('span').textContent = '刷新中…';
+    }
     button.classList.add('is-refreshing');
-    button.querySelector('span').textContent = '刷新中…';
+
+    var restoreButton = function () {
+      if (window.btnProgress) {
+        window.btnProgress.stop(button);
+      } else {
+        button.disabled = false;
+        button.querySelector('span').textContent = '刷新净值';
+      }
+      button.classList.remove('is-refreshing');
+    };
 
     var refreshTasks = [];
     if (typeof window.refreshMarketIndices === 'function') {
@@ -216,11 +231,7 @@
     Promise.all(refreshTasks)
       .finally(function () {
         refresh();
-        window.setTimeout(function () {
-          button.disabled = false;
-          button.classList.remove('is-refreshing');
-          button.querySelector('span').textContent = '刷新净值';
-        }, 600);
+        window.setTimeout(restoreButton, 600);
       });
   }, true);
 

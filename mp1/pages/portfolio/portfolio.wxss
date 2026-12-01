@@ -525,3 +525,26 @@
   font-weight: 500;
   letter-spacing: 1rpx;
 }
+
+/* ── 刷新净值：按钮内置环形进度（2026-12-01；置灰防重复点击，动画结束/失败后恢复） ── */
+.refresh-circle-btn {
+  position: relative;
+}
+.refresh-circle-btn.bp-active {
+  opacity: 0.55;
+}
+.refresh-ring {
+  position: absolute;
+  left: 4rpx;
+  top: 4rpx;
+  right: 4rpx;
+  bottom: 4rpx;
+  border-radius: 50%;
+  border: 4rpx solid rgba(23, 100, 255, 0.16);
+  border-top-color: #1764ff;
+  animation: bp-ring 0.85s linear infinite;
+}
+@keyframes bp-ring {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}

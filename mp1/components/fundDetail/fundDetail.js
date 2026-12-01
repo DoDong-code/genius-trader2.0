@@ -88,7 +88,9 @@ Component({
     // 前十大持仓独立状态：loading | syncing | success | none（与历史净值解耦）
     holdingsStatus: 'loading',
     // P3.19：手动更新按钮状态（仅历史净值 / 前十大持仓 Tab 可见）
-    refreshing: false,
+    // 2026-12-01：更新净值 / 更新持仓独立进度状态（互不干扰）；_manualRefreshing 单飞守卫保留
+    navRefreshing: false,
+    holdingsRefreshing: false,
     todayChartFallback: false,
     dataStatusLabel: '',
 
@@ -631,7 +633,8 @@ Component({
       const code = this.data.code;
       if (!code) return;
       this._manualRefreshing = true;
-      this.setData({ refreshing: true });
+      const refreshingKey = tab === 'nav' ? 'navRefreshing' : 'holdingsRefreshing';
+      this.setData({ [refreshingKey]: true });
       http.get(`/api/fund/${code}?refresh=1`, null, { silent: true, timeout: 90000 })
         .then(payload => {
           if (!payload || !payload.success) throw new Error('数据源刷新失败');
@@ -666,7 +669,7 @@ Component({
         })
         .then(() => {
           this._manualRefreshing = false;
-          this.setData({ refreshing: false });
+          this.setData({ [refreshingKey]: false });
         });
     },
 

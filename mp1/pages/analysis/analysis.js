@@ -37,6 +37,16 @@ Page({
     thinkingSteps: [],
     thinkingExpanded: false,
 
+    // 诊断真实进度面板（2026-12-01）：步骤状态来自服务端真实任务节点，
+    // 仅诊断请求飞行期间轮询（结束/失败/离开页面即停），禁止假进度与模板化思考文案
+    progressActive: false,
+    progressSteps: [],
+    progressDone: 0,
+    progressTotal: 6,
+    progressPct: 0,
+    progressElapsed: 0,
+    progressStatus: 'running', // running | success | failed
+
     // 当前展开详情的持仓（默认收起：只展示简要判断，点击展开历史依据/操作条件/风险）
     expandedCode: ''
   },
@@ -66,6 +76,15 @@ Page({
       wx.stopPullDownRefresh();
       wx.showToast({ title: '诊断更新成功', icon: 'success' });
     }, 800);
+  },
+
+  // 离开页面即停止进度轮询与耗时计时（诊断请求本身由服务端继续执行，结果照常落缓存）
+  onUnload() {
+    this.stopProgressPolling();
+  },
+
+  onHide() {
+    this.stopProgressPolling();
   },
 
   refreshData() {
@@ -739,6 +758,94 @@ Page({
     }
   },
 
+  // ─────────────────────────────────────────────
+  // 诊断真实进度面板（2026-12-01）：服务端真实任务节点写进度，前端诊断期间轮询快照。
+  // 步骤定义与服务端 aiProgressService.PROGRESS_STEPS 一一对应，禁止虚构步骤。
+  // ─────────────────────────────────────────────
+
+  AI_PROGRESS_STEPS: [
+    { key: 'holdings', title: '读取账户持仓' },
+    { key: 'history', title: '获取基金历史数据' },
+    { key: 'transactions', title: '整理交易记录' },
+    { key: 'risk', title: '分析持仓风险' },
+    { key: 'ai', title: '提交 AI 模型分析' },
+    { key: 'report', title: '生成诊断报告' }
+  ],
+
+  startProgressPanel(jobId) {
+    this.stopProgressPolling();
+    const steps = this.AI_PROGRESS_STEPS.map(s => ({ key: s.key, title: s.title, status: 'pending', detail: '' }));
+    // 第一步（读取账户持仓）随诊断请求发出即进入进行中（真实：请求已发出）
+    steps[0].status = 'running';
+    steps[0].detail = '正在读取账户信息……';
+    this._progressJobId = String(jobId);
+    this._progressStartedAt = Date.now();
+    this.setData({
+      progressActive: true,
+      progressStatus: 'running',
+      progressSteps: steps,
+      progressDone: 0,
+      progressTotal: steps.length,
+      progressPct: 0,
+      progressElapsed: 0
+    });
+    // 已耗时（真实计时，仅显示用；等待 AI 期间不产生任何伪进度）
+    this._progressElapsedTimer = setInterval(() => {
+      const sec = Math.max(0, Math.round((Date.now() - this._progressStartedAt) / 1000));
+      this.setData({ progressElapsed: sec });
+    }, 1000);
+    // 进度轮询（仅诊断飞行期间；结束/失败/离开页面立即停止）
+    this._progressPollTimer = setInterval(async () => {
+      try {
+        const snap = await http.get('/api/ai/analyze-progress', { jobId: this._progressJobId }, { silent: true });
+        if (snap && snap.success) this.applyProgressSnapshot(snap);
+      } catch (e) {
+        const status = (e && (e.statusCode || e.status || e.code));
+        if (status === 404) {
+          // 任务过期/服务重启：如实提示，等待诊断请求自身返回最终结果
+          this.stopProgressPolling();
+        }
+        // 其他瞬时网络错误：下一轮继续，不中断诊断
+      }
+    }, 1000);
+  },
+
+  applyProgressSnapshot(snap) {
+    const remoteSteps = Array.isArray(snap.steps) ? snap.steps : [];
+    const steps = this.data.progressSteps.map(local => {
+      const remote = remoteSteps.find(s => s.key === local.key);
+      if (!remote) return local;
+      return { key: local.key, title: local.title, status: remote.status, detail: remote.detail || '' };
+    });
+    const done = steps.filter(s => s.status === 'done').length;
+    this.setData({
+      progressSteps: steps,
+      progressDone: done,
+      // 百分比只按真实完成步骤计算；仅诊断成功时为 100%
+      progressPct: snap.status === 'success' ? 100 : Math.round((done / steps.length) * 100),
+      progressStatus: snap.status || this.data.progressStatus,
+      progressElapsed: snap.elapsedSec !== undefined ? snap.elapsedSec : this.data.progressElapsed
+    });
+  },
+
+  // 诊断失败的本地兜底标注（服务端快照不可得时；原因取自客户端真实错误）
+  markProgressFailed(errMsg) {
+    const steps = this.data.progressSteps.map(s => ({ ...s }));
+    const aiStep = steps.find(s => s.key === 'ai');
+    const repStep = steps.find(s => s.key === 'report');
+    if (aiStep && aiStep.status !== 'done') {
+      aiStep.status = 'failed';
+      aiStep.detail = `AI 请求失败（${Math.round((Date.now() - this._progressStartedAt) / 1000)} 秒后）：${errMsg || '网络错误'}`;
+    }
+    if (repStep && repStep.status !== 'done') repStep.status = 'pending';
+    this.setData({ progressSteps: steps, progressStatus: 'failed' });
+  },
+
+  stopProgressPolling() {
+    if (this._progressPollTimer) { clearInterval(this._progressPollTimer); this._progressPollTimer = null; }
+    if (this._progressElapsedTimer) { clearInterval(this._progressElapsedTimer); this._progressElapsedTimer = null; }
+  },
+
   // 持仓输入数据摘要（诊断 / 提问共用；不含任何密钥）
   buildHoldingsSummary(portfolio) {
     const funds = (portfolio && portfolio.holdings) || [];
@@ -840,18 +947,11 @@ Page({
       loadingText: userQuery ? '正在调取天才问答及调仓建议...' : '正在调取今日最新估值与诊断...'
     });
 
-    // ── 思考过程：输入数据 ──
-    this.pushThinking('收集输入数据',
-      this.buildHoldingsSummary(portfolioData) + (userQuery ? `\n用户提问：${userQuery}` : '\n（本次为默认诊断，无用户提问）'),
-      'done');
-
-    // ── 思考过程：AI 配置（绝不显示密钥明文）──
-    this.pushThinking('AI 配置',
-      `提供商：${aiProvider}\n模型：${aiModelName}\n接口地址：${aiBaseURL || '（默认）'}\n密钥：${aiAPIKey ? '已配置' : '未配置（将无法调用 AI）'}\n请求端点：POST /api/ai/analyze（超时 120 秒）`,
-      'done');
-
-    // ── 思考过程：调用 ──
-    this.pushThinking('调用 AI 分析', '请求已发出，等待模型返回...', 'running');
+    // ── 诊断真实进度（2026-12-01）：每次诊断生成独立 jobId，服务端在真实任务节点写进度，
+    //    小程序诊断期间轮询快照；取代原「收集输入数据/AI 配置/调用 AI」模板化思考步骤 ──
+    const progressJobId = 'job-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
+    requestBody.jobId = progressJobId;
+    this.startProgressPanel(progressJobId);
     const aiStartTime = Date.now();
 
     try {
@@ -867,16 +967,24 @@ Page({
         wx.setStorageSync('LAST_AI_ANALYSIS_TIME_' + activeAccountName, timeString);
         wx.setStorageSync('LAST_AI_ANALYSIS_MODEL_' + activeAccountName, aiModelName);
 
-        this.finishThinking('诊断完成',
-          `AI 已基于以上持仓数据生成今日操作建议（耗时 ${elapsedSec} 秒），结果已更新到页面`,
-          'done');
+        // 诊断结束：停止轮询并做一次最终快照同步（服务端为进度唯一事实来源）
+        this.stopProgressPolling();
+        try {
+          const finalSnap = await http.get('/api/ai/analyze-progress', { jobId: progressJobId }, { silent: true });
+          if (finalSnap && finalSnap.success) this.applyProgressSnapshot(finalSnap);
+        } catch (_e) { /* 最终快照拉取失败不影响诊断结果展示 */ }
 
         wx.showToast({ title: '天才诊断更新成功', icon: 'success' });
       } else {
         const errMsg = (data && data.error) || '分析返回异常';
-        this.finishThinking('诊断失败',
-          `服务端返回失败：${errMsg}\n已回退为内置规则计算引擎提供基础版配比建议`,
-          'failed');
+        // 诊断失败：停止轮询；优先最终快照同步（服务端真实步骤状态为准），不可得再本地兜底标注
+        this.stopProgressPolling();
+        let finalApplied = false;
+        try {
+          const finalSnap = await http.get('/api/ai/analyze-progress', { jobId: progressJobId }, { silent: true });
+          if (finalSnap && finalSnap.success) { this.applyProgressSnapshot(finalSnap); finalApplied = true; }
+        } catch (_e) { /* 快照不可得，走本地兜底标注 */ }
+        if (!finalApplied) this.markProgressFailed(errMsg);
         wx.showModal({
           title: '天才诊断失败',
           content: `${errMsg}\n\n系统将继续使用内置规则计算引擎提供基础版配比建议。`,
@@ -885,9 +993,13 @@ Page({
       }
     } catch (err) {
       const elapsedSec = Math.round((Date.now() - aiStartTime) / 1000);
-      this.finishThinking('诊断失败',
-        `请求异常（${elapsedSec} 秒后失败）：${err.message || '网络错误'}\n常见原因：网络不通 / 服务端超时 / 密钥无效`,
-        'failed');
+      this.stopProgressPolling();
+      let finalApplied = false;
+      try {
+        const finalSnap = await http.get('/api/ai/analyze-progress', { jobId: progressJobId }, { silent: true });
+        if (finalSnap && finalSnap.success) { this.applyProgressSnapshot(finalSnap); finalApplied = true; }
+      } catch (_e) { /* 快照不可得，走本地兜底标注 */ }
+      if (!finalApplied) this.markProgressFailed(err.message || '网络错误');
       wx.showModal({
         title: 'AI 诊断异常',
         content: `${err.message || '网络错误'}\n\n系统将继续使用内置规则计算引擎提供基础版配比建议。`,

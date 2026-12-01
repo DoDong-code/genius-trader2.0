@@ -51,6 +51,31 @@
       </view>
     </view>
 
+    <!-- 诊断真实进度面板（2026-12-01）：步骤状态来自服务端真实任务节点，仅诊断期间轮询 -->
+    <view class="pg-panel" wx:if="{{progressActive}}">
+      <view class="pg-head">
+        <text class="pg-title">诊断进度</text>
+        <text class="pg-status pg-status-{{progressStatus}}">
+          {{progressStatus === 'success' ? '诊断成功' : progressStatus === 'failed' ? '诊断失败' : '诊断进行中'}} · 已耗时 {{progressElapsed}} 秒
+        </text>
+      </view>
+      <view class="pg-bar-row">
+        <view class="pg-bar"><view class="pg-bar-fill" style="width:{{progressPct}}%"></view></view>
+        <text class="pg-count">{{progressDone}}/{{progressTotal}} 步</text>
+      </view>
+      <view class="pg-steps">
+        <view class="pg-step pg-step-{{item.status}}" wx:for="{{progressSteps}}" wx:key="key">
+          <view class="pg-step-head">
+            <view class="pg-dot {{item.status}}"></view>
+            <text class="pg-step-title">{{item.title}}</text>
+            <text class="pg-step-status">{{item.status === 'pending' ? '等待中' : item.status === 'running' ? '进行中' : item.status === 'done' ? '已完成' : '失败'}}</text>
+          </view>
+          <text class="pg-step-detail" wx:if="{{item.detail}}">{{item.detail}}</text>
+        </view>
+      </view>
+      <view class="pg-retry-hint" wx:if="{{progressStatus === 'failed'}}">已完成的数据获取记录保留在上方，点击「诊断」按钮可重试。</view>
+    </view>
+
     <!-- Query restore/clear option -->
     <view class="ai-query-restore-row" wx:if="{{lastUserQuery}}">
       <text class="restore-text">当前提问：{{lastUserQuery}}</text>

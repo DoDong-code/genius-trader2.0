@@ -558,3 +558,31 @@ button::after {
   background-color: rgba(230, 44, 59, 0.1) !important;
   color: var(--weui-RED, #e62c3b) !important;
 }
+
+/* ── 按钮内部进度条（2026-12-01：生成 / 同步持仓；置灰防重复点击，结束恢复） ── */
+.bp-active {
+  position: relative;
+  overflow: hidden;
+}
+.bp-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 6rpx;
+  overflow: hidden;
+  border-radius: 3rpx;
+  background: rgba(255, 255, 255, 0.35);
+}
+.bp-fill {
+  display: block;
+  height: 100%;
+  width: 38%;
+  background: #ffffff;
+  border-radius: 3rpx;
+  animation: bp-ind 1.25s ease-in-out infinite;
+}
+@keyframes bp-ind {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(300%); }
+}

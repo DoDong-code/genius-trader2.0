@@ -1062,6 +1062,7 @@
               </div>
             </div>
             ${renderThinkingPanelHtml()}
+            ${renderProgressPanelHtml()}
             ${window.lastAIUserQuestion ? `
               <div style="background: rgba(22, 100, 255, 0.03); border: 1px dashed rgba(22, 100, 255, 0.25); padding: 10px 14px; border-radius: 8px; font-size: 12.5px; color: #1764ff; display: flex; justify-content: space-between; align-items: center;">
                 <div style="line-height: 1.4;">
@@ -1779,6 +1780,43 @@
       });
   }
 
+  // ── 按钮内部进度条（2026-12-01：5 个按钮统一「原按钮内置进度条」交互）──
+  // 供本文件 / status-clock.js（刷新净值）/ detail-api.js（更新净值/持仓）共用（三者加载顺序 app-refactor 在前）。
+  // pct 必须来自真实可数子任务；无真实百分比时传 null → 动态加载条（禁伪造百分比）。
+  // start 记录原 innerHTML，stop 时原样恢复（含原文案），成功/失败都必须调用 stop。
+  window.btnProgress = {
+    start(btn, label, pct) {
+      if (!btn || btn.dataset.bpActive === '1') return;
+      btn.dataset.bpActive = '1';
+      btn.dataset.bpIdleHtml = btn.innerHTML;
+      btn.classList.add('bp-active');
+      btn.disabled = true;
+      btn.setAttribute('aria-busy', 'true');
+      const fill = (pct == null)
+        ? '<span class="bp-fill bp-ind"></span>'
+        : '<span class="bp-fill" style="width:' + Math.max(0, Math.min(100, pct)) + '%"></span>';
+      btn.innerHTML = '<span class="bp-label">' + esc(label) + '</span><span class="bp-track">' + fill + '</span>';
+    },
+    setPct(btn, pct) {
+      if (!btn || btn.dataset.bpActive !== '1') return;
+      const fill = btn.querySelector('.bp-fill');
+      if (fill) {
+        fill.classList.remove('bp-ind');
+        fill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+      }
+    },
+    isActive(btn) { return Boolean(btn) && btn.dataset.bpActive === '1'; },
+    stop(btn) {
+      if (!btn || btn.dataset.bpActive !== '1') return;
+      delete btn.dataset.bpActive;
+      btn.classList.remove('bp-active');
+      btn.removeAttribute('aria-busy');
+      if (btn.dataset.bpIdleHtml !== undefined) btn.innerHTML = btn.dataset.bpIdleHtml;
+      delete btn.dataset.bpIdleHtml;
+      btn.disabled = false;
+    }
+  };
+
   function runProviderImport(sourceName, overwrite) {
     const names = { yangjibao: '养基宝', xiaobeiyangji: '小倍养基' };
     // 按钮 DOM id 用缩写前缀（yjb / xbyj），与服务端 sourceName（yangjibao / xiaobeiyangji）不同。
@@ -1788,17 +1826,27 @@
     const prefix = prefixes[sourceName] || sourceName;
     const importBtn = document.querySelector('#' + prefix + '-import-btn');
     const overwriteBtn = document.querySelector('#' + prefix + '-overwrite-btn');
+    // 进度条只显示在被点击的按钮内部（同步持仓 / 覆盖重导），另一按钮仅置灰防重
+    const progressBtn = overwrite ? overwriteBtn : importBtn;
     const setBusy = busy => {
       [importBtn, overwriteBtn].forEach(btn => {
         if (!btn) return;
-        // 首次置忙时记住原文案（小倍的主按钮是「同步全部」，不能统一还原成「同步持仓」）
-        if (busy && btn.dataset.idleText === undefined) btn.dataset.idleText = btn.textContent;
-        const idle = btn.dataset.idleText || (btn === importBtn ? '同步持仓' : '覆盖重导');
         btn.disabled = busy;
         btn.style.opacity = busy ? '0.6' : '';
         btn.style.cursor = busy ? 'not-allowed' : '';
-        btn.textContent = busy ? '同步中…' : idle;
       });
+      if (window.btnProgress) {
+        if (busy && progressBtn) window.btnProgress.start(progressBtn, '同步中…', null);
+        if (!busy) [importBtn, overwriteBtn].forEach(btn => window.btnProgress.stop(btn));
+      } else {
+        // 兜底（helper 缺失时保持原行为不破坏）
+        [importBtn, overwriteBtn].forEach(btn => {
+          if (!btn) return;
+          if (busy && btn.dataset.idleText === undefined) btn.dataset.idleText = btn.textContent;
+          const idle = btn.dataset.idleText || (btn === importBtn ? '同步持仓' : '覆盖重导');
+          btn.textContent = busy ? '同步中…' : idle;
+        });
+      }
     };
     // 防重复点击：任一同步进行中直接忽略
     if (importBtn && importBtn.disabled) return Promise.resolve();
@@ -2806,6 +2854,127 @@
     }
   }
 
+  // ─────────────────────────────────────────────
+  // 诊断真实进度面板（2026-12-01）：
+  // - 步骤与状态全部来自服务端 /api/ai/analyze-progress 快照（真实任务节点写入，禁止虚构）；
+  // - 前端仅在诊断请求飞行期间轮询（结束/失败立即停止），无固定假进度、无模板化思考文案；
+  // - 百分比 = 真实已完成步骤数 / 总步骤数；AI 等待阶段只显示真实耗时。
+  // ─────────────────────────────────────────────
+  const AI_PROGRESS_STEP_TITLES = [
+    { key: 'holdings', title: '读取账户持仓' },
+    { key: 'history', title: '获取基金历史数据' },
+    { key: 'transactions', title: '整理交易记录' },
+    { key: 'risk', title: '分析持仓风险' },
+    { key: 'ai', title: '提交 AI 模型分析' },
+    { key: 'report', title: '生成诊断报告' }
+  ];
+  const AI_PROGRESS_STATUS_LABEL = { pending: '等待中', running: '进行中', done: '已完成', failed: '失败' };
+
+  function initAiProgressState(jobId, provider, model) {
+    window.aiProgressState = {
+      jobId: String(jobId),
+      provider: provider || '',
+      model: model || '',
+      status: 'running',
+      startedAt: Date.now(),
+      steps: AI_PROGRESS_STEP_TITLES.map(s => ({ key: s.key, title: s.title, status: 'pending', detail: '' }))
+    };
+    // 第一步（读取账户持仓）随诊断请求发出即进入进行中（真实：请求已发出）
+    window.aiProgressState.steps[0].status = 'running';
+    window.aiProgressState.steps[0].detail = '正在读取账户信息……';
+  }
+
+  function applyProgressSnapshot(snap) {
+    const st = window.aiProgressState;
+    if (!st || !snap || !snap.success) return;
+    if (snap.status) st.status = snap.status;
+    if (snap.model) st.model = snap.model;
+    (Array.isArray(snap.steps) ? snap.steps : []).forEach(s => {
+      const local = st.steps.find(x => x.key === s.key);
+      if (!local) return;
+      local.status = s.status;
+      local.detail = s.detail || '';
+    });
+  }
+
+  function renderProgressPanelHtml() {
+    const st = window.aiProgressState;
+    if (!st) return '';
+    const total = st.steps.length;
+    const doneCount = st.steps.filter(s => s.status === 'done').length;
+    // 百分比只按真实完成步骤计算；仅诊断成功（全部步骤完成）时为 100%
+    const pct = st.status === 'success' ? 100 : Math.round((doneCount / total) * 100);
+    const elapsedSec = Math.max(0, Math.round((Date.now() - st.startedAt) / 1000));
+    const items = st.steps.map(s => {
+      let detail = s.detail || '';
+      // AI 等待阶段：只追加真实等待耗时，绝不伪造「模型已完成多少分析」
+      if (s.key === 'ai' && s.status === 'running' && detail) {
+        detail = `${detail}（已等待 ${elapsedSec} 秒）`;
+      }
+      return `
+        <div class="pg-step pg-step-${esc(s.status)}">
+          <div class="pg-step-head">
+            <span class="pg-dot ${esc(s.status)}"></span>
+            <span class="pg-step-title">${esc(s.title)}</span>
+            <span class="pg-step-status">${AI_PROGRESS_STATUS_LABEL[s.status] || ''}</span>
+          </div>
+          ${detail ? `<div class="pg-step-detail">${esc(detail)}</div>` : ''}
+        </div>`;
+    }).join('');
+    const statusText = st.status === 'success' ? '诊断成功' : (st.status === 'failed' ? '诊断失败' : '诊断进行中');
+    return `
+      <div id="ai-progress-panel" class="think-panel pg-panel">
+        <div class="think-header">
+          <span class="think-title">诊断进度${st.model ? ` · ${esc(st.model)}` : ''}</span>
+          <span class="pg-status pg-status-${esc(st.status)}">${statusText} · 已耗时 ${elapsedSec} 秒</span>
+        </div>
+        <div class="pg-bar-row">
+          <div class="pg-bar"><div class="pg-bar-fill" style="width:${pct}%"></div></div>
+          <span class="pg-count">${doneCount}/${total} 步</span>
+        </div>
+        <div class="pg-steps">${items}</div>
+        ${st.status === 'failed' ? '<div class="pg-retry-hint">已完成的数据获取记录保留在上方，点击「诊断」按钮可重试。</div>' : ''}
+      </div>`;
+  }
+
+  function renderProgressPanelDom() {
+    const panel = document.querySelector('#ai-progress-panel');
+    if (!panel) return;
+    const html = renderProgressPanelHtml();
+    if (html) panel.outerHTML = html; else panel.remove();
+  }
+
+  function stopAiProgressPolling() {
+    if (window.__aiProgressTimer) {
+      clearInterval(window.__aiProgressTimer);
+      window.__aiProgressTimer = null;
+    }
+  }
+
+  // 诊断期间轮询进度快照（仅飞行期间；返回/失败/离开即停）
+  function pollAiProgress(jobId) {
+    stopAiProgressPolling();
+    window.__aiProgressTimer = setInterval(async () => {
+      try {
+        const snap = await providerApi('/api/ai/analyze-progress?jobId=' + encodeURIComponent(jobId), { method: 'GET', timeout: 5000 });
+        applyProgressSnapshot(snap);
+        renderProgressPanelDom();
+      } catch (e) {
+        if (e && e.status === 404) {
+          // 任务过期/服务重启：进度数据不可得，如实提示；诊断请求本身仍在飞行
+          const st = window.aiProgressState;
+          if (st && st.jobId === jobId) {
+            const hist = st.steps.find(s => s.key === 'history');
+            if (hist && hist.status === 'running') hist.detail = '进度数据已过期（诊断仍在后台执行），等待最终结果…';
+            renderProgressPanelDom();
+          }
+          stopAiProgressPolling();
+        }
+        // 其他瞬时网络错误：下一轮继续，不中断诊断
+      }
+    }, 800);
+  }
+
   function runAiDiagnostics(userQuery) {
     const a = acct();
     if (!a) return;
@@ -2859,23 +3028,15 @@
       if (btnText) btnText.textContent = userQuery ? '正在调取 AI 问答及调仓建议...' : '正在调取今日最新估值与诊断...';
     }
 
-    // ── 思考过程：Fresh 入口已 reset 时沿用其步骤；直接调用（恢复默认诊断等）则自行开新一轮 ──
-    if (window.__thinkingFreshRun) {
-      window.__thinkingFreshRun = false;
-    } else {
-      resetThinking();
-    }
-    pushThinking('收集输入数据',
-      buildHoldingsSummaryWeb(portfolioData) + (userQuery ? `\n用户提问：${userQuery}` : '\n（本次为默认诊断，无用户提问）'),
-      'done');
-
-    // ── 思考过程：AI 配置（绝不显示密钥明文）──
-    pushThinking('AI 配置',
-      `提供商：${aiProvider}\n模型：${aiModelName}\n接口地址：${aiBaseURL || '（默认）'}\n密钥：${aiAPIKey ? '已配置' : '未配置（将无法调用 AI）'}\n请求端点：POST /api/ai/analyze（超时 120 秒）`,
-      'done');
-
-    // ── 思考过程：调用 ──
-    pushThinking('调用 AI 分析', '请求已发出，等待模型返回...', 'running');
+    // ── 诊断真实进度（2026-12-01）：每次诊断生成独立 jobId，服务端在真实任务节点写进度，
+    //    前端诊断期间轮询快照；取代原「收集输入数据/AI 配置/调用 AI」模板化思考步骤 ──
+    const progressJobId = (window.crypto && typeof window.crypto.randomUUID === 'function')
+      ? window.crypto.randomUUID()
+      : 'job-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
+    requestBody.jobId = progressJobId;
+    initAiProgressState(progressJobId, aiProvider, aiModelName);
+    renderProgressPanelDom();
+    pollAiProgress(progressJobId);
     const aiStartTime = Date.now();
 
     providerApi('/api/ai/analyze', {
@@ -2896,14 +3057,18 @@
         localStorage.setItem('LAST_AI_ANALYSIS_' + activeAccountName, JSON.stringify(resData.analysis));
         localStorage.setItem('LAST_AI_ANALYSIS_TIME_' + activeAccountName, timeString);
         localStorage.setItem('LAST_AI_ANALYSIS_MODEL_' + activeAccountName, aiModelName);
-        finishThinking('诊断完成',
-          `AI 已基于以上持仓数据生成今日操作建议（耗时 ${Math.round((Date.now() - aiStartTime) / 1000)} 秒），结果已更新到页面`,
-          'done');
+        // 诊断结束：停止轮询并做一次最终快照同步（服务端为进度唯一事实来源）
+        stopAiProgressPolling();
+        try {
+          const finalSnap = await providerApi('/api/ai/analyze-progress?jobId=' + encodeURIComponent(progressJobId), { method: 'GET', timeout: 5000 });
+          applyProgressSnapshot(finalSnap);
+        } catch (_e) { /* 最终快照拉取失败不影响诊断结果展示 */ }
+        renderProgressPanelDom();
       } else {
         throw new Error((resData && resData.error) || 'AI 返回数据格式不正确');
       }
     })
-    .catch(err => {
+    .catch(async err => {
       console.error('AI Analysis failed:', err);
       const lowerMsg = (err && err.message || '').toLowerCase();
       const providerName = (aiProvider || 'AI').trim();
@@ -2915,9 +3080,29 @@
         const raw = err && err.message ? err.message : '';
         errMsg = `${providerName} API 额度已用尽或触发限频。\n原始错误：${raw}\n\n建议解决方法：\n1. 稍等半分钟后再次重试该操作；\n2. 前往【设置】页面切换为其他 AI 服务商，或配置您自己高配额的 API Key；\n3. 如使用 Google AI Studio，可开启随现随付（Pay-as-you-go）方案。`;
       }
-      finishThinking('诊断失败',
-        `请求失败（${Math.round((Date.now() - aiStartTime) / 1000)} 秒后）：${errMsg}\n已回退为内置规则计算引擎提供基础版偏离度调仓建议`,
-        'failed');
+      // 诊断失败：停止轮询；优先做一次最终快照同步（服务端记录的真实步骤状态为准），
+      // 快照不可得时才用客户端已知错误做兜底标注；已完成步骤的真实记录保留
+      stopAiProgressPolling();
+      let finalApplied = false;
+      try {
+        const finalSnap = await providerApi('/api/ai/analyze-progress?jobId=' + encodeURIComponent(progressJobId), { method: 'GET', timeout: 5000 });
+        if (finalSnap && finalSnap.success && window.aiProgressState && window.aiProgressState.jobId === progressJobId) {
+          applyProgressSnapshot(finalSnap);
+          finalApplied = true;
+        }
+      } catch (_e) { /* 快照不可得，走本地兜底标注 */ }
+      const st = window.aiProgressState;
+      if (st && st.jobId === progressJobId && !finalApplied) {
+        const aiStep = st.steps.find(s => s.key === 'ai');
+        const repStep = st.steps.find(s => s.key === 'report');
+        if (aiStep && aiStep.status !== 'done') {
+          aiStep.status = 'failed';
+          aiStep.detail = `AI 请求失败（${Math.round((Date.now() - aiStartTime) / 1000)} 秒后）：${errMsg}`;
+        }
+        if (repStep && repStep.status !== 'done') repStep.status = 'pending';
+        st.status = 'failed';
+      }
+      renderProgressPanelDom();
       alert(`AI 诊断分析失败:\n${errMsg}\n\n系统将继续使用内置规则计算引擎提供基础版偏离度调仓操作建议。`);
     })
     .finally(() => {
@@ -3281,11 +3466,9 @@
     // --- AI 分析授权（只读 Token）---
     const externalGenBtn = e.target.closest('#external-gen-btn');
     if (externalGenBtn) {
-      if (externalGenBtn.disabled) return;
-      externalGenBtn.disabled = true;
-      externalGenBtn.style.opacity = '0.6';
-      externalGenBtn.style.pointerEvents = 'none';
-      externalGenBtn.textContent = '生成中…';
+      if (externalGenBtn.disabled || window.btnProgress.isActive(externalGenBtn)) return;
+      // 真实进度：子任务①只读 Token 生成 → 50%；子任务②分析数据预热 → 100%
+      window.btnProgress.start(externalGenBtn, '生成中…', null);
       // 2026-10-29 定版：「生成中」期间三按钮禁用（用户明确要求），点击瞬间即置禁用态，
       // 直到 Token + 数据预热全部完成（或失败）才恢复——防止生成期间点复制拿到半成品/旧数据。
       externalGenInProgress = true;
@@ -3301,6 +3484,7 @@
             localStorage.setItem('genius_external_token_created_at', String(Date.now()));
             applyExternalStatus();
             showToast('只读 Token 已生成，正在准备分析数据…', 'warning');
+            window.btnProgress.setPct(externalGenBtn, 50); // 真实子任务①完成
             const st0 = window.portfolioState;
             const activeName0 = st0 && typeof st0.getActive === 'function' ? st0.getActive() : null;
             if (activeName0) {
@@ -3309,6 +3493,7 @@
               // 实为未刷新，复制拿到旧缓存）。现在总是重新预热并覆盖缓存，按钮保持
               // 「生成中…」直到新数据算好；只有「复制」才走缓存秒回。
               const warmed = await prewarmAnalysisExportCache(activeName0);
+              window.btnProgress.setPct(externalGenBtn, 100); // 真实子任务②完成
               if (warmed) showToast('分析数据已刷新就绪：120 分钟内点「复制JSON」将即时完成');
               else showToast('Token 已生成，但分析数据刷新未完成（保留上次缓存，复制时可能为旧数据）', 'warning');
             } else {
@@ -3323,10 +3508,7 @@
         // 生成结束（成功或失败）统一出口：解除守卫 → 恢复三按钮 → 刷新状态展示
         externalGenInProgress = false;
         setExternalActionButtonsEnabled(true);
-        externalGenBtn.disabled = false;
-        externalGenBtn.style.opacity = '';
-        externalGenBtn.style.pointerEvents = '';
-        externalGenBtn.textContent = '生成';
+        window.btnProgress.stop(externalGenBtn);
       })();
       return;
     }

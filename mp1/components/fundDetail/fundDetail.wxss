@@ -1012,3 +1012,34 @@ button::after {
   line-height: 1.4;
   color: #86868b;
 }
+
+/* ── 更新净值/更新持仓：按钮内置进度条（2026-12-01；独立进度状态互不干扰） ── */
+.ledger-refresh {
+  position: relative;
+  overflow: hidden;
+}
+.ledger-refresh.refreshing {
+  opacity: 0.5;
+}
+.bp-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4rpx;
+  overflow: hidden;
+  border-radius: 2rpx;
+  background: rgba(128, 128, 128, 0.2);
+}
+.bp-fill {
+  display: block;
+  height: 100%;
+  width: 38%;
+  background: #1764ff;
+  border-radius: 2rpx;
+  animation: bp-ind 1.25s ease-in-out infinite;
+}
+@keyframes bp-ind {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(300%); }
+}
