@@ -300,9 +300,11 @@
           : String(aiSugg.actionLabel || aiSugg.action).trim();
         adviceReason = String(aiSugg.reason || '').trim() || '由 AI 结合组合配置与当前估值给出的操作建议。';
         aiActionType = String(aiSugg.actionType || '');
+      // 动作分类用否定剥离文本（「暂不补仓」「不建议买入」「暂停申购」等不得误判）
+      const negationFreeText = aiUnanalyzed ? '' : adviceText.replace(/(暂不|不建议|不宜|不适宜|无需|无须|不必|暂停|停止|避免|禁止|勿|慎重考虑|谨慎)[^，。；、\s]{0,6}/g, '');
         if (aiUnanalyzed) { adviceColor = '#86868b'; adviceBg = 'rgba(134, 134, 139, 0.08)'; }
-        else if (/(加|低吸|买|定投)/.test(adviceText)) { adviceColor = '#e62c3b'; adviceBg = 'rgba(230, 44, 59, 0.08)'; }
-        else if (/(减|止盈|卖|赎|退出|清仓)/.test(adviceText)) { adviceColor = '#ff9500'; adviceBg = 'rgba(255, 149, 0, 0.08)'; }
+        else if (/(加|低吸|买|定投)/.test(negationFreeText)) { adviceColor = '#e62c3b'; adviceBg = 'rgba(230, 44, 59, 0.08)'; }
+        else if (/(减|止盈|卖|赎|退出|清仓)/.test(negationFreeText)) { adviceColor = '#ff9500'; adviceBg = 'rgba(255, 149, 0, 0.08)'; }
         else { adviceColor = '#1764ff'; adviceBg = 'rgba(22, 100, 255, 0.08)'; }
       } else {
         adviceText = fbFallback.adviceText;
@@ -320,17 +322,18 @@
 
       const todayRate = Number(f.today || 0) * 100;
       const todayAmount = Number(f.amount || 0) * Number(f.today || 0);
-      // 分类：优先 AI 标准枚举 actionType；做T 不得归为持有；退出/清仓归为 sell
+      // 分类：优先 AI 标准枚举 actionType；做T 不得归为持有；退出/清仓归为 sell；
+      // 否定表达（「暂不补仓」「不建议买入」「暂停申购」等）剥离后不得误判为加仓
       let actionType;
       if (aiActionType) {
         actionType = aiUnanalyzed ? 'unanalyzed' : aiActionType;
       } else if (/做T/i.test(adviceText)) {
         actionType = 't';
-      } else if (/(加|低吸|买|定投)/.test(adviceText)) {
+      } else if (/(加|低吸|买|定投)/.test(negationFreeText)) {
         actionType = 'buy';
-      } else if (/(减|止盈|卖|赎|退出|清仓)/.test(adviceText)) {
+      } else if (/(减|止盈|卖|赎|退出|清仓)/.test(negationFreeText)) {
         actionType = 'sell';
-      } else if (/(观望|观察)/.test(adviceText)) {
+      } else if (/(观望|观察)/.test(negationFreeText)) {
         actionType = 'watch';
       } else {
         actionType = 'hold';
@@ -790,8 +793,8 @@
     } = report;
     const aiResult = report.aiResult;
 
-    // 仅展示今日需要操作的基金（actionType 为 hold 表示持有/观望/不操作，过滤掉）
-    const actionRows = rows.filter(r => r.actionType !== 'hold');
+    // 只展示今日需要实际操作的基金（buy/sell/t）；持有、观察、未完成分析不进操作列表（既定产品需求）
+    const actionRows = rows.filter(r => r.actionType === 'buy' || r.actionType === 'sell' || r.actionType === 't');
 
     const activeAccountName = a.name || '默认账户';
     const isLocalEngine = localStorage.getItem('AI_ENGINE') === 'local';

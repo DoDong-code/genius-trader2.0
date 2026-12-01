@@ -128,6 +128,43 @@ test('normalizeAnalysis：兼容旧格式返回（无 actionReason/trend 等新�
   assert.equal(s.evidence, '');
 });
 
+test('normalizeAnalysis：fundName 字段优先（中文输出规范），回退 fund / 持仓名称', () => {
+  const r = normalizeAnalysis({
+    summary: 'x',
+    operations: [
+      { fundCode: '007339', fundName: '易方达沪深300', action: 'hold', actionReason: '核心宽基不动' },
+      { fundCode: '013309', fund: '恒生科技C', action: 'watch', actionReason: '观察' }
+    ]
+  }, { holdings: MOCK_HOLDINGS });
+  const byCode = {};
+  r.suggestions.forEach(s => { byCode[s.code] = s; });
+  assert.equal(byCode['007339'].fund, '易方达沪深300', 'fundName 优先');
+  assert.equal(byCode['013309'].fund, '恒生科技C', '回退 AI 原 fund 字段');
+});
+
+// ─────────────────────────────────────────────
+// 3b) 中文输出规范（2026-12-01 强制中文修复）：两入口同锚点 + fundName 字段
+// ─────────────────────────────────────────────
+test('中文输出规范：分析页 Prompt 与统一指令共用同一套中文要求', () => {
+  const prompt = buildAnalysisPrompt({ holdings: MOCK_HOLDINGS });
+  const anchors = [
+    '基金简称（代码）',        // 基金名称展示规范
+    '禁止中英文混杂',          // 中文输出强制
+    '严禁自行猜测或改写',      // 基金名从数据读取
+    '短期反弹、中期趋势反转、超跌后的技术性修复', // 做T情形区分
+    '今日暂不操作',            // 条件不满足时明确不操作
+    '是否存在值得执行的做T机会', // summary 五问之一
+    '当前组合最大的风险'        // summary 五问之一
+  ];
+  anchors.forEach(a => {
+    assert.ok(UNIFIED_ANALYSIS_INSTRUCTION.includes(a), `统一指令应包含中文规范锚点: ${a}`);
+    assert.ok(prompt.includes(a), `分析页 Prompt 应包含同一锚点: ${a}`);
+  });
+  // 输出 schema 含 fundName（基金简称回填）
+  assert.ok(UNIFIED_ANALYSIS_INSTRUCTION.includes('"fundName"'), '统一指令 schema 含 fundName');
+  assert.ok(prompt.includes('fundName'), '分析页输出要求含 fundName');
+});
+
 // ─────────────────────────────────────────────
 // 3) Prompt 统一规范：输出限制放开 + recentTrades 消费 + 数据不足标记
 // ─────────────────────────────────────────────

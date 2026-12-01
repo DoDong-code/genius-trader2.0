@@ -291,12 +291,15 @@ Page({
   // 统一动作分类（与 AI 标准枚举 hold/buy/sell/t/watch 对齐，2026-12-01 统一分析规范）：
   // 优先使用 AI 归一化输出的 actionType；旧缓存（中文词表）走文本正则兜底。
   // 修复：做T 不得归为持有；退出/反弹减仓/清仓 必须归为 sell；观察/观望 归为 watch。
+  // 否定表达（「暂不补仓」「不建议买入」「暂停申购」等）剥离后不得误判为加仓。
   classifyActionText(text) {
     const s = String(text || '');
     if (/做T/i.test(s)) return 't';
-    if (/(加|低吸|买|定投)/.test(s)) return 'buy';
-    if (/(减|止盈|卖|赎|退出|清仓)/.test(s)) return 'sell';
-    if (/(观望|观察)/.test(s)) return 'watch';
+    // 先剥离否定表达（否定词 + 后续动作短语），防止误判为 buy/sell
+    const negationFree = s.replace(/(暂不|不建议|不宜|不适宜|无需|无须|不必|暂停|停止|避免|禁止|勿|慎重考虑|谨慎)[^，。；、\s]{0,6}/g, '');
+    if (/(加|低吸|买|定投)/.test(negationFree)) return 'buy';
+    if (/(减|止盈|卖|赎|退出|清仓)/.test(negationFree)) return 'sell';
+    if (/(观望|观察)/.test(negationFree)) return 'watch';
     return 'hold';
   },
 
@@ -467,8 +470,9 @@ Page({
       };
     });
 
-    // 展示顺序：需操作（buy/sell/t）在前，watch/hold 次之，未完成分析最后；
-    // 全部持仓都在列表中展示（不得过滤掉 hold / watch / 未完成分析）。
+    // 展示规则（既定产品需求，2026-12-01 恢复）：只展示有实际操作建议的基金（buy/sell/t）；
+    // 持有、观察、未完成分析的基金不进入今日操作列表；无操作建议时显示空态。
+    // displayRows 保留供数据消费（导出/调试），页面展示只取 actionRows。
     const ACTION_ORDER = { buy: 0, sell: 0, t: 0, watch: 1, hold: 1, unanalyzed: 2 };
     const displayRows = rows.slice().sort((x, y) =>
       (ACTION_ORDER[x.actionType] !== undefined ? ACTION_ORDER[x.actionType] : 1)
@@ -491,7 +495,6 @@ Page({
       summary: aiResult && aiResult.summary ? aiResult.summary : null,
       rows,
       displayRows,
-      // 仍保留可操作清单（供后续交互使用）；展示层不再过滤 hold / watch
       actionRows: rows.filter(r => r.actionType === 'buy' || r.actionType === 'sell' || r.actionType === 't'),
       aiResult
     };

@@ -257,9 +257,10 @@ ${combination}
 10. 评估理由中的数字必须直接引用上方数据，严禁编造未提供的数字；某项数据「未提供」时不得假装它存在。
 
 【输出要求（结构化 JSON）】
-- summary：今日总体判断——市场与组合状态、最重要的 1~2 个操作方向、当前最大的风险。不限制句数，但必须言之有物，禁止空话套话。
+- summary：今日总体判断——必须覆盖五项：① 今日整体是否需要操作；② 哪些基金需要重点处理（用「基金简称（代码）」）；③ 哪些基金暂时不动、为什么；④ 当前组合最大的风险；⑤ 是否存在值得执行的做T机会。不限制句数，但必须言之有物，禁止空话套话。
 - operations：必须覆盖上方所有持仓基金，每只一条，不得遗漏、不得合并。每条包含以下字段：
   - fundCode：基金真实 code；
+  - fundName：基金简称（从持仓数据表/JSON 中读取，严禁自行猜测或改写）；
   - trend：趋势判断 up / sideways / down / unknown（unknown=历史数据不足，必须如实标注，不得编造趋势）；
   - evidence：判断依据（必须引用上方真实数据：收益率/回撤/波动率/基准超额/成本/仓位占比/角色上限/recentTrades 加减仓记录；可多句，不限字数）；
   - action：动作枚举，只能取 hold / buy / sell / t / watch 之一（hold=继续持有、buy=加仓、sell=减仓/退出、t=做T、watch=观察）；
@@ -270,12 +271,18 @@ ${combination}
 - 必须消费数据表中的 recentTrades 列：识别每只基金最近加仓/减仓的时间、方向与金额并纳入判断（recentTrades=— 时说明无交易记录，如实说明，严禁编造交易信号）。
 - 数据不足的基金必须在 evidence 中明确标注「历史数据不足」，禁止编造历史依据；不允许只根据当天估值或重仓股涨跌决定操作。
 - 每只基金必须有独立判断；退出、反弹减仓必须给 sell，做T 给 t，不得归为持有。
+- 建议做T时必须综合【历史净值走势、近期上涨幅度与回撤、反弹持续性、当前持仓成本与浮亏、recentTrades 最近交易记录、基金波动特征】判断，不得因近1月上涨就自动建议做T；必须明确区分：短期反弹、中期趋势反转、超跌后的技术性修复、反弹后可能再次回落；必须写明是否今天执行、减仓触发条件、预计减仓比例或金额（数据不足时不虚构）、回落接回条件；不满足条件时明确写「今日暂不操作」。
+
+【中文输出规范（强制）】
+- 所有用户可见文字（summary/evidence/actionReason/buyCondition/sellCondition/risk）必须使用简体中文，禁止中英文混杂；枚举字段（action/trend）除外。
+- 提及基金必须写「基金简称（代码）」（如「易方达恒生科技（013309）」），首次全称、后续可简称；禁止只写代码。基金名称从上方数据读取，严禁猜测。
+- 表述必须自然中文：写「全部基金中期趋势均偏弱」「当前选择观察，而不是直接减仓」，禁止「全部 trend=down」「选择 watch 而非 hold」这类程序化中英混杂。
 
 请严格按照以下 JSON 返回（纯 JSON，不要 markdown、不要 \`\`\`json\`\`\` 块、不要多余文字）：
 {
-  "summary": "今日总体判断",
+  "summary": "今日总体判断（覆盖五项）",
   "operations": [
-    { "fundCode": "基金代码", "trend": "up|sideways|down|unknown", "evidence": "判断依据", "action": "hold|buy|sell|t|watch", "actionReason": "操作理由", "buyCondition": null, "sellCondition": null, "risk": "主要风险" }
+    { "fundCode": "基金代码", "fundName": "基金简称", "trend": "up|sideways|down|unknown", "evidence": "判断依据", "action": "hold|buy|sell|t|watch", "actionReason": "操作理由", "buyCondition": null, "sellCondition": null, "risk": "主要风险" }
   ]
 }
 （兼容字段 healthScore / riskScore / rebalanceSuggestion 一律返回 null，不要生成，也不参与任何操作建议。）
@@ -298,7 +305,8 @@ function normalizeAnalysis(raw, data) {
     const action = normalizeAction(o.action);
     seenCodes.add(code);
     suggestions.push({
-      fund: o.fund || h.name || code,
+      // fundName 优先（统一规范要求 AI 回填简称）；回退 AI 原文 fund → 持仓真实名称
+      fund: String(o.fundName || o.fund || h.name || code),
       code,
       action,
       actionType: action,
@@ -413,13 +421,27 @@ var init_analysisPrompt = __esm({
 7. 核心宽基角色与 maxAmount 是有效策略输入：任何针对核心宽基的减仓建议必须论证「为什么需要调整核心配置本身」（如超过上限、组合暴露失衡），不得以持仓重合为理由。
 8. 若建议减仓，必须明确说明"为什么减这只、而不是另一只"。
 9. 评估理由中的数字必须直接引用 JSON 中的真实数据，严禁编造未提供的数字；某项数据「未提供」时不得假装它存在。
+10. 建议做T时必须综合【历史净值走势、近期上涨幅度与回撤、反弹持续性、当前持仓成本与浮亏、transactions 最近交易记录、基金波动特征】判断，不得因近1月上涨就自动建议做T；必须明确区分：短期反弹、中期趋势反转、超跌后的技术性修复、反弹后可能再次回落，四者给出不同结论。
+
+【中文输出规范（强制）】
+1. 所有用户可见文字（summary / evidence / actionReason / buyCondition / sellCondition / risk）必须使用简体中文，禁止中英文混杂；枚举字段（action / trend）除外。
+2. 提及基金必须写「基金简称（代码）」，如「易方达恒生科技（013309）」，首次出现用全称、后续可用简称；禁止只写代码（如「018147、014002 趋势最差」）。基金名称从 holdings 中读取，严禁自行猜测或改写。
+3. 表述必须自然中文，例如写「全部基金中期趋势均偏弱」「当前选择观察，而不是直接减仓」，禁止出现「全部 trend=down」「选择 watch 而非 hold」这类程序化中英混杂。
+4. trend 枚举对应中文：up=趋势向好、sideways=震荡、down=趋势偏弱、unknown=数据不足；action 枚举对应中文：hold=持有、watch=观察、buy=加仓、sell=减仓、t=做T。
+
+【summary 必须回答（不限制句数，但五项都要覆盖）】
+① 今日整体是否需要操作；② 哪些基金需要重点处理（用「基金简称（代码）」）；③ 哪些基金暂时不动、为什么；④ 当前组合最大的风险；⑤ 是否存在值得执行的做T机会。
+
+【做T建议的可执行性（强制）】
+建议 action=t 时必须明确：是否建议今天执行、减仓触发条件（如「今日盘中估值涨超1.5%」）、预计减仓比例或金额（数据不足时写「比例由您决定」，严禁虚构）、回落到什么条件考虑接回；不满足触发条件时明确写「今日暂不操作，等待条件触发」。
 
 【输出规范（严格 JSON，不要 markdown）】
 {
-  "summary": "今日总体判断（市场与组合状态、最重要的操作方向、当前最大风险）",
+  "summary": "今日总体判断（覆盖上述五项）",
   "operations": [
     {
       "fundCode": "基金代码",
+      "fundName": "基金简称（从 holdings 读取）",
       "trend": "up|sideways|down|unknown",
       "evidence": "判断依据（引用真实数据：收益率/回撤/波动率/基准超额/成本/仓位占比/角色上限/transactions 加减仓记录）",
       "action": "hold|buy|sell|t|watch",
@@ -432,7 +454,7 @@ var init_analysisPrompt = __esm({
 }
 - operations 必须覆盖 holdings 中所有基金，每只一条，不得遗漏、不得合并；
 - action 枚举：hold=继续持有、buy=加仓、sell=减仓/退出、t=做T、watch=观察；退出与反弹减仓必须给 sell，不得归为 hold；
-- 每只基金必须有独立判断与完整字段。`;
+- 每只基金必须有独立判断与完整字段，全部中文书写。`;
   }
 });
 

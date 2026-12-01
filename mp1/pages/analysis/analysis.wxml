@@ -102,10 +102,10 @@
       <text class="block-title">持仓分析</text>
     </view>
 
-    <!-- 每只持仓都必须展示分析结果（含 hold / watch / 未完成分析，不得过滤）；
+    <!-- 只展示有实际操作建议的基金（加仓/减仓/做T）；持有、观察、暂不操作的基金不进入操作列表；
          默认展示简要判断，点击展开历史依据、操作条件与风险 -->
-    <view class="fund-advice-list" wx:if="{{report && report.displayRows.length > 0}}">
-      <block wx:for="{{report.displayRows}}" wx:key="code">
+    <view class="fund-advice-list" wx:if="{{report && report.actionRows.length > 0}}">
+      <block wx:for="{{report.actionRows}}" wx:key="code">
         <view class="fund-advice-item {{item.aiUnanalyzed ? 'advice-unanalyzed-item' : ''}}"
               bindtap="onToggleAdviceDetail" data-code="{{item.code}}">
           <view class="advice-card-header">
@@ -181,7 +181,7 @@
 
     <view class="empty-container" wx:elif="{{report && report.rows.length > 0}}">
       <view class="empty-icon">✅</view>
-      <text class="empty-text">今日暂无可展示的分析结果</text>
+      <text class="empty-text">今日暂无需要操作的基金</text>
     </view>
     <view class="empty-container" wx:else>
       <view class="empty-icon">📈</view>
