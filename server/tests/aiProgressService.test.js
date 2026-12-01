@@ -102,3 +102,27 @@ test('TTL 过期清理：超过 10 分钟的旧任务不可再拉取', () => {
   assert.equal(prog.getProgressSnapshot('job-old'), null, '过期任务必须被清理');
   assert.ok(prog.getProgressSnapshot('job-new'), '新任务不受影响');
 });
+
+test('AI 流式缓冲：appendStream 累积全文，运行中快照携带 streamText/streamSeq', () => {
+  prog.createProgressJob('job-stream', {});
+  prog.appendStream('job-stream', '{"sum');
+  prog.appendStream('job-stream', '{"summary":"今日以观望为主"}');
+  const snap = prog.getProgressSnapshot('job-stream');
+  assert.equal(snap.streamText, '{"summary":"今日以观望为主"}', '快照必须携带累积全文');
+  assert.ok(snap.streamSeq >= 2, 'seq 随增量递增');
+  // 未知 jobId 静默忽略
+  assert.doesNotThrow(() => prog.appendStream('no-such', 'x'));
+});
+
+test('AI 流式缓冲：诊断结束后快照不再携带 streamText（省流量）；超限停止累积', () => {
+  prog.createProgressJob('job-stream2', {});
+  prog.appendStream('job-stream2', 'part1');
+  prog.finishJob('job-stream2', 'success');
+  const snap = prog.getProgressSnapshot('job-stream2');
+  assert.equal(snap.streamText, undefined, '结束后快照不得携带流式文本');
+  // 超过 STREAM_MAX（512KB）的全文直接丢弃（异常输出保护）
+  prog.createProgressJob('job-stream3', {});
+  prog.appendStream('job-stream3', 'x'.repeat(600 * 1024));
+  const snap3 = prog.getProgressSnapshot('job-stream3');
+  assert.equal(snap3.streamText, undefined, '超限全文必须被拒绝');
+});

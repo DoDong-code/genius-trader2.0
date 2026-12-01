@@ -73,6 +73,11 @@
           <text class="pg-step-detail" wx:if="{{item.detail}}">{{item.detail}}</text>
         </view>
       </view>
+      <!-- AI 流式打字机（真实模型增量输出，随轮询逐字增长；结束后保留） -->
+      <view class="pg-stream" wx:if="{{progressStreamText}}">
+        <text class="pg-stream-label">AI 实时生成输出（真实模型返回）</text>
+        <text class="pg-stream-text">{{progressStreamText}}</text>
+      </view>
       <view class="pg-retry-hint" wx:if="{{progressStatus === 'failed'}}">已完成的数据获取记录保留在上方，点击「诊断」按钮可重试。</view>
     </view>
 

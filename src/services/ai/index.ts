@@ -15,50 +15,50 @@ export { buildAnalysisPrompt, normalizeAnalysis, buildCompactDataBlocks, toCompa
 // 统一分析规范（设置页授权导出 JSON 复用同一套纪律；动作枚举与归一化工具）
 export { UNIFIED_ANALYSIS_INSTRUCTION, ACTION_VERBS, ACTION_LABELS, normalizeAction };
 
-export async function chat(message: string, config: AIConfig): Promise<string> {
+export async function chat(message: string, config: AIConfig, onDelta?: (delta: string, fullText: string) => void): Promise<string> {
   const provider = (config.provider || 'OpenAI').toLowerCase();
 
   switch (provider) {
     case 'openai':
-      return openai.chat(message, config);
+      return openai.chat(message, config, onDelta);
     case 'deepseek':
-      return deepseek.chat(message, config);
+      return deepseek.chat(message, config, onDelta);
     case 'moonshot kimi':
     case 'kimi':
-      return kimi.chat(message, config);
+      return kimi.chat(message, config, onDelta);
     case 'google gemini':
     case 'gemini':
-      return gemini.chat(message, config);
+      return gemini.chat(message, config, onDelta);
     case 'claude':
-      return claude.chat(message, config);
+      return claude.chat(message, config, onDelta);
     case '自定义 openai compatible':
     case 'custom':
       // Custom OpenAI Compatible uses standard openai client
-      return openai.chat(message, config);
+      return openai.chat(message, config, onDelta);
     default:
       throw new Error(`未知的 AI 服务商: ${config.provider}`);
   }
 }
 
-export async function analyzePortfolio(portfolioData: PortfolioData, config: AIConfig): Promise<AnalysisResponse> {
+export async function analyzePortfolio(portfolioData: PortfolioData, config: AIConfig, onDelta?: (delta: string, fullText: string) => void): Promise<AnalysisResponse> {
   const provider = (config.provider || 'OpenAI').toLowerCase();
 
   switch (provider) {
     case 'openai':
-      return openai.analyzePortfolio(portfolioData, config);
+      return openai.analyzePortfolio(portfolioData, config, onDelta);
     case 'deepseek':
-      return deepseek.analyzePortfolio(portfolioData, config);
+      return deepseek.analyzePortfolio(portfolioData, config, onDelta);
     case 'moonshot kimi':
     case 'kimi':
-      return kimi.analyzePortfolio(portfolioData, config);
+      return kimi.analyzePortfolio(portfolioData, config, onDelta);
     case 'google gemini':
     case 'gemini':
-      return gemini.analyzePortfolio(portfolioData, config);
+      return gemini.analyzePortfolio(portfolioData, config, onDelta);
     case 'claude':
-      return claude.analyzePortfolio(portfolioData, config);
+      return claude.analyzePortfolio(portfolioData, config, onDelta);
     case '自定义 openai compatible':
     case 'custom':
-      return openai.analyzePortfolio(portfolioData, config);
+      return openai.analyzePortfolio(portfolioData, config, onDelta);
     default:
       throw new Error(`未知的 AI 服务商: ${config.provider}`);
   }

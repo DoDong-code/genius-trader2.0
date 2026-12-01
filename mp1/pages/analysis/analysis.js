@@ -787,7 +787,9 @@ Page({
       progressDone: 0,
       progressTotal: steps.length,
       progressPct: 0,
-      progressElapsed: 0
+      progressElapsed: 0,
+      // AI 流式打字机（真实模型增量输出；新诊断重置）
+      progressStreamText: ''
     });
     // 已耗时（真实计时，仅显示用；等待 AI 期间不产生任何伪进度）
     this._progressElapsedTimer = setInterval(() => {
@@ -818,14 +820,19 @@ Page({
       return { key: local.key, title: local.title, status: remote.status, detail: remote.detail || '' };
     });
     const done = steps.filter(s => s.status === 'done').length;
-    this.setData({
+    // AI 流式增量（真实模型输出）：随轮询逐步增长，wxml 尾部窗口渲染（打字机观感）
+    const patch = {
       progressSteps: steps,
       progressDone: done,
       // 百分比只按真实完成步骤计算；仅诊断成功时为 100%
       progressPct: snap.status === 'success' ? 100 : Math.round((done / steps.length) * 100),
       progressStatus: snap.status || this.data.progressStatus,
       progressElapsed: snap.elapsedSec !== undefined ? snap.elapsedSec : this.data.progressElapsed
-    });
+    };
+    if (typeof snap.streamText === 'string' && snap.streamText) {
+      patch.progressStreamText = snap.streamText.slice(-1600);
+    }
+    this.setData(patch);
   },
 
   // 诊断失败的本地兜底标注（服务端快照不可得时；原因取自客户端真实错误）

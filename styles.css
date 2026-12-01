@@ -84,3 +84,10 @@ button{min-width:1em}
 .bp-fill.bp-ind{width:38%;animation:bpInd 1.25s ease-in-out infinite}
 @keyframes bpInd{from{transform:translateX(-120%)}to{transform:translateX(300%)}}
 @media(prefers-reduced-motion:reduce){.bp-fill.bp-ind{animation:none;width:50%}}
+
+/* ── 诊断进度：步骤逐条出现动画 + AI 流式打字机区（2026-12-01；内容全部来自真实事件/真实模型输出） ── */
+.pg-step.pg-new{animation:pgStepIn .28s ease-out both}
+@keyframes pgStepIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.pg-stream{margin-top:14px;border-top:1px solid rgba(0,0,0,.07);padding-top:10px}
+.pg-stream-label{font-size:11px;font-weight:600;color:#86868b;margin-bottom:6px;letter-spacing:.02em}
+.pg-stream-text{margin:0;max-height:170px;overflow-y:auto;background:rgba(0,0,0,.03);border-radius:10px;padding:10px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.55;color:#3a3a3c;white-space:pre-wrap;word-break:break-word}

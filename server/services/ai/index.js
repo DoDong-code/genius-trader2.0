@@ -566,7 +566,7 @@ __export(index_exports, {
 module.exports = __toCommonJS(index_exports);
 
 // src/services/ai/openai.ts
-async function chat(message, config) {
+async function chat(message, config, onDelta) {
   const baseURL = config.baseURL || "https://api.openai.com/v1";
   const apiKey = config.apiKey || process.env.OPENAI_API_KEY || "";
   if (!apiKey) {
@@ -574,6 +574,7 @@ async function chat(message, config) {
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 11e4);
+  const useStream = typeof onDelta === "function";
   const response = await fetch(`${baseURL}/chat/completions`, {
     method: "POST",
     headers: {
@@ -585,7 +586,8 @@ async function chat(message, config) {
       messages: [
         { role: "user", content: message }
       ],
-      temperature: 0.7
+      temperature: 0.7,
+      ...useStream ? { stream: true } : {}
     }),
     signal: controller.signal
   });
@@ -597,14 +599,52 @@ async function chat(message, config) {
     const message2 = errorData?.error?.message || `HTTP error! status: ${status}`;
     throw new Error(`[${status}${code ? ` ${code}` : ""}] ${message2}`);
   }
+  if (useStream) {
+    const contentType = response.headers.get("content-type") || "";
+    if (contentType.includes("text/event-stream") && response.body) {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let aggregated = "";
+      let done = false;
+      while (!done) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith("data:")) continue;
+          const payload = line.slice(5).trim();
+          if (!payload || payload === "[DONE]") continue;
+          try {
+            const parsed = JSON.parse(payload);
+            const delta = parsed?.choices?.[0]?.delta?.content || "";
+            if (delta) {
+              aggregated += delta;
+              onDelta(delta, aggregated);
+            }
+          } catch (_e) {
+          }
+        }
+      }
+      if (aggregated) return aggregated;
+      throw new Error("AI 流式响应未返回任何内容");
+    }
+    const data2 = await response.json();
+    const text = data2?.choices?.[0]?.message?.content || "";
+    if (text) onDelta(text, text);
+    return text;
+  }
   const data = await response.json();
   return data?.choices?.[0]?.message?.content || "";
 }
-async function analyzePortfolio(portfolioData, config) {
+async function analyzePortfolio(portfolioData, config, onDelta) {
   const { buildAnalysisPrompt: buildAnalysisPrompt2, normalizeAnalysis: normalizeAnalysis2 } = (init_analysisPrompt(), __toCommonJS(analysisPrompt_exports));
   const data = portfolioData;
   const prompt = buildAnalysisPrompt2(data);
-  const text = await chat(prompt, config);
+  const text = await chat(prompt, config, onDelta);
   let cleanText = text.trim();
   if (cleanText.startsWith("```")) {
     cleanText = cleanText.replace(/^```[a-zA-Z]*\n/, "").replace(/\n```$/, "");
@@ -630,27 +670,27 @@ async function analyzePortfolio(portfolioData, config) {
 init_analysisPrompt();
 
 // src/services/ai/deepseek.ts
-async function chat2(message, config) {
+async function chat2(message, config, onDelta) {
   const mergedConfig = {
     ...config,
     baseURL: config.baseURL || "https://api.deepseek.com/v1",
     apiKey: config.apiKey || process.env.DEEPSEEK_API_KEY || "",
     model: config.model || "deepseek-chat"
   };
-  return chat(message, mergedConfig);
+  return chat(message, mergedConfig, onDelta);
 }
-async function analyzePortfolio2(portfolioData, config) {
+async function analyzePortfolio2(portfolioData, config, onDelta) {
   const mergedConfig = {
     ...config,
     baseURL: config.baseURL || "https://api.deepseek.com/v1",
     apiKey: config.apiKey || process.env.DEEPSEEK_API_KEY || "",
     model: config.model || "deepseek-chat"
   };
-  return analyzePortfolio(portfolioData, mergedConfig);
+  return analyzePortfolio(portfolioData, mergedConfig, onDelta);
 }
 
 // src/services/ai/kimi.ts
-async function chat3(message, config) {
+async function chat3(message, config, onDelta) {
   const apiKey = config.apiKey || process.env.KIMI_API_KEY || process.env.MOONSHOT_API_KEY || "";
   const mergedConfig = {
     ...config,
@@ -658,9 +698,9 @@ async function chat3(message, config) {
     apiKey,
     model: config.model || "moonshot-v1-8k"
   };
-  return chat(message, mergedConfig);
+  return chat(message, mergedConfig, onDelta);
 }
-async function analyzePortfolio3(portfolioData, config) {
+async function analyzePortfolio3(portfolioData, config, onDelta) {
   const apiKey = config.apiKey || process.env.KIMI_API_KEY || process.env.MOONSHOT_API_KEY || "";
   const mergedConfig = {
     ...config,
@@ -668,11 +708,11 @@ async function analyzePortfolio3(portfolioData, config) {
     apiKey,
     model: config.model || "moonshot-v1-8k"
   };
-  return analyzePortfolio(portfolioData, mergedConfig);
+  return analyzePortfolio(portfolioData, mergedConfig, onDelta);
 }
 
 // src/services/ai/gemini.ts
-async function chat4(message, config) {
+async function chat4(message, config, onDelta) {
   const apiKey = config.apiKey || process.env.GEMINI_API_KEY || "";
   const model = config.model || "gemini-2.5-pro";
   if (!apiKey) {
@@ -686,7 +726,7 @@ async function chat4(message, config) {
       apiKey,
       model
     };
-    return chat(message, mergedConfig);
+    return chat(message, mergedConfig, onDelta);
   }
   const baseUrl = config.baseURL || "https://generativelanguage.googleapis.com";
   const cleanBaseUrl = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
@@ -717,11 +757,11 @@ async function chat4(message, config) {
   }
   return textContent;
 }
-async function analyzePortfolio4(portfolioData, config) {
+async function analyzePortfolio4(portfolioData, config, onDelta) {
   const { buildAnalysisPrompt: buildAnalysisPrompt2, normalizeAnalysis: normalizeAnalysis2 } = (init_analysisPrompt(), __toCommonJS(analysisPrompt_exports));
   const data = portfolioData;
   const prompt = buildAnalysisPrompt2(data);
-  const text = await chat4(prompt, config);
+  const text = await chat4(prompt, config, onDelta);
   let cleanText = text.trim();
   if (cleanText.startsWith("```")) {
     cleanText = cleanText.replace(/^```[a-zA-Z]*\n/, "").replace(/\n```$/, "");
@@ -744,7 +784,7 @@ async function analyzePortfolio4(portfolioData, config) {
 }
 
 // src/services/ai/claude.ts
-async function chat5(message, config) {
+async function chat5(message, config, onDelta) {
   const apiKey = config.apiKey || process.env.CLAUDE_API_KEY || process.env.ANTHROPIC_API_KEY || "";
   const model = config.model || "claude-3-5-sonnet-latest";
   if (!apiKey) {
@@ -758,7 +798,7 @@ async function chat5(message, config) {
       apiKey,
       model
     };
-    return chat(message, mergedConfig);
+    return chat(message, mergedConfig, onDelta);
   }
   const baseUrl = config.baseURL || "https://api.anthropic.com";
   const cleanBaseUrl = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
@@ -789,11 +829,11 @@ async function chat5(message, config) {
   }
   return textContent;
 }
-async function analyzePortfolio5(portfolioData, config) {
+async function analyzePortfolio5(portfolioData, config, onDelta) {
   const { buildAnalysisPrompt: buildAnalysisPrompt2, normalizeAnalysis: normalizeAnalysis2 } = (init_analysisPrompt(), __toCommonJS(analysisPrompt_exports));
   const data = portfolioData;
   const prompt = buildAnalysisPrompt2(data);
-  const text = await chat5(prompt, config);
+  const text = await chat5(prompt, config, onDelta);
   let cleanText = text.trim();
   if (cleanText.startsWith("```")) {
     cleanText = cleanText.replace(/^```[a-zA-Z]*\n/, "").replace(/\n```$/, "");
@@ -816,46 +856,46 @@ async function analyzePortfolio5(portfolioData, config) {
 }
 
 // src/services/ai/index.ts
-async function chat6(message, config) {
+async function chat6(message, config, onDelta) {
   const provider = (config.provider || "OpenAI").toLowerCase();
   switch (provider) {
     case "openai":
-      return chat(message, config);
+      return chat(message, config, onDelta);
     case "deepseek":
-      return chat2(message, config);
+      return chat2(message, config, onDelta);
     case "moonshot kimi":
     case "kimi":
-      return chat3(message, config);
+      return chat3(message, config, onDelta);
     case "google gemini":
     case "gemini":
-      return chat4(message, config);
+      return chat4(message, config, onDelta);
     case "claude":
-      return chat5(message, config);
+      return chat5(message, config, onDelta);
     case "自定义 openai compatible":
     case "custom":
-      return chat(message, config);
+      return chat(message, config, onDelta);
     default:
       throw new Error(`未知的 AI 服务商: ${config.provider}`);
   }
 }
-async function analyzePortfolio6(portfolioData, config) {
+async function analyzePortfolio6(portfolioData, config, onDelta) {
   const provider = (config.provider || "OpenAI").toLowerCase();
   switch (provider) {
     case "openai":
-      return analyzePortfolio(portfolioData, config);
+      return analyzePortfolio(portfolioData, config, onDelta);
     case "deepseek":
-      return analyzePortfolio2(portfolioData, config);
+      return analyzePortfolio2(portfolioData, config, onDelta);
     case "moonshot kimi":
     case "kimi":
-      return analyzePortfolio3(portfolioData, config);
+      return analyzePortfolio3(portfolioData, config, onDelta);
     case "google gemini":
     case "gemini":
-      return analyzePortfolio4(portfolioData, config);
+      return analyzePortfolio4(portfolioData, config, onDelta);
     case "claude":
-      return analyzePortfolio5(portfolioData, config);
+      return analyzePortfolio5(portfolioData, config, onDelta);
     case "自定义 openai compatible":
     case "custom":
-      return analyzePortfolio(portfolioData, config);
+      return analyzePortfolio(portfolioData, config, onDelta);
     default:
       throw new Error(`未知的 AI 服务商: ${config.provider}`);
   }

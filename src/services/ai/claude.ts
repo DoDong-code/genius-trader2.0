@@ -1,6 +1,6 @@
 import { AIConfig, PortfolioData, AnalysisResponse, chat as openAIChat, analyzePortfolio as openAIAnalyze } from './openai';
 
-export async function chat(message: string, config: AIConfig): Promise<string> {
+export async function chat(message: string, config: AIConfig, onDelta?: (delta: string, fullText: string) => void): Promise<string> {
   const apiKey = config.apiKey || process.env.CLAUDE_API_KEY || process.env.ANTHROPIC_API_KEY || '';
   const model = config.model || 'claude-3-5-sonnet-latest';
 
@@ -17,7 +17,7 @@ export async function chat(message: string, config: AIConfig): Promise<string> {
       apiKey,
       model
     };
-    return openAIChat(message, mergedConfig);
+    return openAIChat(message, mergedConfig, onDelta);
   }
 
   const baseUrl = config.baseURL || 'https://api.anthropic.com';
@@ -54,12 +54,12 @@ export async function chat(message: string, config: AIConfig): Promise<string> {
   return textContent;
 }
 
-export async function analyzePortfolio(portfolioData: PortfolioData, config: AIConfig): Promise<AnalysisResponse> {
+export async function analyzePortfolio(portfolioData: PortfolioData, config: AIConfig, onDelta?: (delta: string, fullText: string) => void): Promise<AnalysisResponse> {
   const { buildAnalysisPrompt, normalizeAnalysis } = require('./analysisPrompt');
   const data = portfolioData as unknown as import('./analysisPrompt').PortfolioInput;
   const prompt = buildAnalysisPrompt(data);
 
-  const text = await chat(prompt, config);
+  const text = await chat(prompt, config, onDelta);
 
   // Clean potential markdown wrappers
   let cleanText = text.trim();

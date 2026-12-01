@@ -116,6 +116,20 @@ function finishJob(jobId, status) {
   job.finishedAt = Date.now();
 }
 
+// AI 流式输出缓冲（2026-12-01 打字机效果）：真实模型增量文本（chat/completions stream）。
+// 只存真实返回内容，绝不伪造；上限 512KB 防异常输出撑爆内存。
+const STREAM_MAX = 512 * 1024;
+
+/** AI 增量回调：full 为累积全文（服务端聚合，前端按序号增量打字机渲染） */
+function appendStream(jobId, fullText) {
+  const job = getJob(jobId);
+  if (!job) return;
+  const text = String(fullText || '');
+  if (text.length > STREAM_MAX) return; // 超限停止累积（异常输出保护）
+  job.streamText = text;
+  job.streamSeq = (job.streamSeq || 0) + 1;
+}
+
 /** 单只基金历史数据进度（真实计数；失败带具体基金简称与原因） */
 function updateFundProgress(jobId, event) {
   const job = getJob(jobId);
@@ -171,7 +185,9 @@ function getProgressSnapshot(jobId) {
       total: job.fundProgress.total,
       failedList: job.fundProgress.failedList.slice()
     },
-    steps: job.steps.map(s => ({ key: s.key, title: s.title, status: s.status, detail: s.detail }))
+    steps: job.steps.map(s => ({ key: s.key, title: s.title, status: s.status, detail: s.detail })),
+    // AI 流式增量（真实模型输出；诊断运行中才携带，省流量）
+    ...(job.status === 'running' && job.streamText ? { streamText: job.streamText, streamSeq: job.streamSeq || 0 } : {})
   };
 }
 
@@ -185,5 +201,6 @@ module.exports = {
   setStepFailed,
   finishJob,
   updateFundProgress,
+  appendStream,
   getProgressSnapshot
 };

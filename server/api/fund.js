@@ -797,7 +797,11 @@ async function handleFundApi(request, response, url) {
           prog.setStepRunning(jobId, 'ai', `正在向 ${config.provider || 'AI'} / ${config.model || '模型'} 提交诊断数据……`);
         }
         try {
-          const analysis = await ai.analyzePortfolio(portfolio, config);
+          // 2026-12-01 流式打字机：AI 增量文本实时写入进度 job（真实模型输出，非伪造）；
+          // 前端轮询快照携带 streamText 逐字渲染。onDelta 仅在有 jobId（诊断流）时写入 store。
+          const analysis = await ai.analyzePortfolio(portfolio, config, prog
+            ? (_delta, fullText) => { try { prog.appendStream(jobId, fullText); } catch (_e) {} }
+            : undefined);
           // 服务端兜底：按持仓逐只补齐 suggestions（无论 AI 是否返回）
           try {
             const _h = (portfolio && Array.isArray(portfolio.holdings)) ? portfolio.holdings : [];

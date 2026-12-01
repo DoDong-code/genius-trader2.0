@@ -1,15 +1,15 @@
 import { AIConfig, PortfolioData, AnalysisResponse, chat as openAIChat, analyzePortfolio as openAIAnalyze } from './openai';
 
-export async function chat(message: string, config: AIConfig): Promise<string> {
+export async function chat(message: string, config: AIConfig, onDelta?: (delta: string, fullText: string) => void): Promise<string> {
   const apiKey = config.apiKey || process.env.GEMINI_API_KEY || '';
   const model = config.model || 'gemini-2.5-pro';
-  
+
   if (!apiKey) {
     throw new Error('未配置 Gemini API Key，请检查环境变量或临时输入');
   }
 
   const isCustomBase = config.baseURL && !config.baseURL.includes('generativelanguage.googleapis.com');
-  
+
   // If user provided a custom OpenAI-compatible base URL for Gemini, use OpenAI client format
   if (isCustomBase) {
     const mergedConfig: AIConfig = {
@@ -18,7 +18,7 @@ export async function chat(message: string, config: AIConfig): Promise<string> {
       apiKey,
       model
     };
-    return openAIChat(message, mergedConfig);
+    return openAIChat(message, mergedConfig, onDelta);
   }
 
   // Otherwise, use Gemini's standard REST API
@@ -58,12 +58,12 @@ export async function chat(message: string, config: AIConfig): Promise<string> {
   return textContent;
 }
 
-export async function analyzePortfolio(portfolioData: PortfolioData, config: AIConfig): Promise<AnalysisResponse> {
+export async function analyzePortfolio(portfolioData: PortfolioData, config: AIConfig, onDelta?: (delta: string, fullText: string) => void): Promise<AnalysisResponse> {
   const { buildAnalysisPrompt, normalizeAnalysis } = require('./analysisPrompt');
   const data = portfolioData as unknown as import('./analysisPrompt').PortfolioInput;
   const prompt = buildAnalysisPrompt(data);
 
-  const text = await chat(prompt, config);
+  const text = await chat(prompt, config, onDelta);
 
   // Clean potential markdown wrappers
   let cleanText = text.trim();

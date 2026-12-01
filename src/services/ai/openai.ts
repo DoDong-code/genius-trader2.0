@@ -106,10 +106,10 @@ export interface AnalysisResponse {
   incomplete?: boolean;
 }
 
-export async function chat(message: string, config: AIConfig): Promise<string> {
+export async function chat(message: string, config: AIConfig, onDelta?: (delta: string, fullText: string) => void): Promise<string> {
   const baseURL = config.baseURL || 'https://api.openai.com/v1';
   const apiKey = config.apiKey || process.env.OPENAI_API_KEY || '';
-  
+
   if (!apiKey) {
     throw new Error('未配置 OpenAI API Key，请检查环境变量或临时输入');
   }
@@ -117,6 +117,10 @@ export async function chat(message: string, config: AIConfig): Promise<string> {
   // 服务端超时：前端给诊断 120s，服务端最多等 110s，避免 Render 网关/长连接先断开导致错误信息丢失
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 110000);
+
+  // 2026-12-01：流式输出（打字机实时进度）。传入 onDelta 时走 stream:true，
+  // 聚合完整文本后返回——最终结果解析路径与非流式完全一致；SSE 解析失败自动回退。
+  const useStream = typeof onDelta === 'function';
 
   const response = await fetch(`${baseURL}/chat/completions`, {
     method: 'POST',
@@ -129,7 +133,8 @@ export async function chat(message: string, config: AIConfig): Promise<string> {
       messages: [
         { role: 'user', content: message }
       ],
-      temperature: 0.7
+      temperature: 0.7,
+      ...(useStream ? { stream: true } : {})
     }),
     signal: controller.signal
   });
@@ -145,16 +150,57 @@ export async function chat(message: string, config: AIConfig): Promise<string> {
     throw new Error(`[${status}${code ? ` ${code}` : ''}] ${message}`);
   }
 
+  if (useStream) {
+    const contentType = response.headers.get('content-type') || '';
+    if (contentType.includes('text/event-stream') && response.body) {
+      // 真流式：逐块读取 SSE，每收到增量立即回调 onDelta（打字机实时进度的核心）
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let aggregated = '';
+      let done = false;
+      while (!done) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || ''; // 最后一段可能不完整，留待下一块
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith('data:')) continue;
+          const payload = line.slice(5).trim();
+          if (!payload || payload === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(payload);
+            const delta = parsed?.choices?.[0]?.delta?.content || '';
+            if (delta) {
+              aggregated += delta;
+              onDelta!(delta, aggregated);
+            }
+          } catch (_e) { /* 忽略无法解析的行（心跳/注释） */ }
+        }
+      }
+      if (aggregated) return aggregated;
+      // SSE 响应但未解析出任何内容：显式报错（body 已被流式消费，无法回退 JSON 解析）
+      throw new Error('AI 流式响应未返回任何内容');
+    }
+    // 服务端不支持流式（返回普通 JSON）：按非流式路径解析
+    const data = await response.json();
+    const text = data?.choices?.[0]?.message?.content || '';
+    if (text) onDelta!(text, text);
+    return text;
+  }
+
   const data = await response.json();
   return data?.choices?.[0]?.message?.content || '';
 }
 
-export async function analyzePortfolio(portfolioData: PortfolioData, config: AIConfig): Promise<AnalysisResponse> {
+export async function analyzePortfolio(portfolioData: PortfolioData, config: AIConfig, onDelta?: (delta: string, fullText: string) => void): Promise<AnalysisResponse> {
   const { buildAnalysisPrompt, normalizeAnalysis } = require('./analysisPrompt');
   const data = portfolioData as unknown as import('./analysisPrompt').PortfolioInput;
   const prompt = buildAnalysisPrompt(data);
 
-  const text = await chat(prompt, config);
+  const text = await chat(prompt, config, onDelta);
 
   // Clean potential markdown wrappers
   let cleanText = text.trim();

@@ -2871,12 +2871,16 @@
   const AI_PROGRESS_STATUS_LABEL = { pending: '等待中', running: '进行中', done: '已完成', failed: '失败' };
 
   function initAiProgressState(jobId, provider, model) {
+    // 新诊断：重置流式打字机状态（上一轮的已显示长度/定时器全部清掉）
+    stopStreamTypewriter();
+    window.__aiStreamShown = 0;
     window.aiProgressState = {
       jobId: String(jobId),
       provider: provider || '',
       model: model || '',
       status: 'running',
       startedAt: Date.now(),
+      streamText: '',
       steps: AI_PROGRESS_STEP_TITLES.map(s => ({ key: s.key, title: s.title, status: 'pending', detail: '' }))
     };
     // 第一步（读取账户持仓）随诊断请求发出即进入进行中（真实：请求已发出）
@@ -2892,9 +2896,56 @@
     (Array.isArray(snap.steps) ? snap.steps : []).forEach(s => {
       const local = st.steps.find(x => x.key === s.key);
       if (!local) return;
+      // 记录首次「脱离等待」的时刻：1.2s 窗口内渲染带出现动画（逐条出现的节奏感）
+      if (local.status === 'pending' && s.status && s.status !== 'pending') {
+        local.appearedAt = Date.now();
+      }
       local.status = s.status;
       local.detail = s.detail || '';
     });
+    // AI 流式增量（真实模型输出）：前端打字机平滑播放
+    if (typeof snap.streamText === 'string' && snap.streamText) {
+      if (st.streamText !== snap.streamText) st.streamText = snap.streamText;
+    }
+    if (snap.status !== 'running') {
+      // 诊断结束：流式文本保留展示（真实生成内容），但停止打字机定时器
+      stopStreamTypewriter();
+    }
+  }
+
+  // ── AI 流式文本打字机（2026-12-01）：把轮询拿到的真实模型增量平滑逐字播放 ──
+  // 只是渲染层节奏控制：文字全部来自 DeepSeek 真实返回，绝不虚构/模板化。
+  function ensureStreamTypewriter() {
+    if (window.__aiTypeTimer) return;
+    window.__aiTypeTimer = setInterval(() => {
+      const st = window.aiProgressState;
+      const el = document.querySelector('#pg-stream-text');
+      if (!st || !el || !st.streamText) return;
+      const shown = window.__aiStreamShown || 0;
+      if (shown >= st.streamText.length) return;
+      const next = Math.min(st.streamText.length, shown + 4);
+      window.__aiStreamShown = next;
+      // 显示尾部窗口（最多 1800 字符），像终端一样滚动
+      el.textContent = st.streamText.slice(Math.max(0, next - 1800));
+      el.scrollTop = el.scrollHeight;
+    }, 24);
+  }
+
+  function stopStreamTypewriter() {
+    if (window.__aiTypeTimer) {
+      clearInterval(window.__aiTypeTimer);
+      window.__aiTypeTimer = null;
+    }
+    // 结束时把剩余未播放文本一次性补齐（真实内容全量可见）
+    const st = window.aiProgressState;
+    if (st && st.streamText) {
+      window.__aiStreamShown = st.streamText.length;
+      const el = document.querySelector('#pg-stream-text');
+      if (el) {
+        el.textContent = st.streamText.slice(-1800);
+        el.scrollTop = el.scrollHeight;
+      }
+    }
   }
 
   function renderProgressPanelHtml() {
@@ -2911,8 +2962,10 @@
       if (s.key === 'ai' && s.status === 'running' && detail) {
         detail = `${detail}（已等待 ${elapsedSec} 秒）`;
       }
+      // 刚脱离等待的步骤（1.2s 窗口）带出现动画：逐条浮现的节奏
+      const fresh = s.appearedAt && (Date.now() - s.appearedAt) < 1200;
       return `
-        <div class="pg-step pg-step-${esc(s.status)}">
+        <div class="pg-step pg-step-${esc(s.status)}${fresh ? ' pg-new' : ''}">
           <div class="pg-step-head">
             <span class="pg-dot ${esc(s.status)}"></span>
             <span class="pg-step-title">${esc(s.title)}</span>
@@ -2921,6 +2974,16 @@
           ${detail ? `<div class="pg-step-detail">${esc(detail)}</div>` : ''}
         </div>`;
     }).join('');
+    // AI 流式生成区：有真实增量文本时显示（DeepSeek 打字机；诊断结束后保留供查看）
+    // 初始内容直接内嵌已播放部分：面板被模板注入/outerHTML 重建时文本不丢失
+    const _shownLen = Math.min(window.__aiStreamShown || 0, (st.streamText || '').length);
+    const _streamPreview = _shownLen > 0 ? esc((st.streamText || '').slice(Math.max(0, _shownLen - 1800), _shownLen)) : '';
+    const streamHtml = st.streamText ? `
+      <div class="pg-stream">
+        <div class="pg-stream-label">AI 实时生成输出（真实模型返回，逐字播放）</div>
+        <pre id="pg-stream-text" class="pg-stream-text">${_streamPreview}</pre>
+      </div>
+    ` : '';
     const statusText = st.status === 'success' ? '诊断成功' : (st.status === 'failed' ? '诊断失败' : '诊断进行中');
     return `
       <div id="ai-progress-panel" class="think-panel pg-panel">
@@ -2933,15 +2996,38 @@
           <span class="pg-count">${doneCount}/${total} 步</span>
         </div>
         <div class="pg-steps">${items}</div>
+        ${streamHtml}
         ${st.status === 'failed' ? '<div class="pg-retry-hint">已完成的数据获取记录保留在上方，点击「诊断」按钮可重试。</div>' : ''}
       </div>`;
   }
 
   function renderProgressPanelDom() {
-    const panel = document.querySelector('#ai-progress-panel');
-    if (!panel) return;
+    let panel = document.querySelector('#ai-progress-panel');
     const html = renderProgressPanelHtml();
-    if (html) panel.outerHTML = html; else panel.remove();
+    if (!html) {
+      if (panel) panel.remove();
+      return;
+    }
+    if (!panel) {
+      // 修复（2026-12-01）：视图未重渲染时面板不在 DOM——点击诊断后立即插入到
+      // 提问按钮容器之后（与分析视图模板注入位置一致），保证点击即见实时进度。
+      const anchor = document.querySelector('.ai-ask-actions');
+      if (anchor && anchor.parentElement) {
+        anchor.insertAdjacentHTML('afterend', html);
+      } else {
+        return;
+      }
+    } else {
+      panel.outerHTML = html;
+    }
+    // 面板被 outerHTML 重建后立即回填打字机已播放内容（避免流式文本闪烁清空）
+    const st = window.aiProgressState;
+    const el = document.querySelector('#pg-stream-text');
+    if (st && st.streamText && el) {
+      const shown = Math.min(window.__aiStreamShown || 0, st.streamText.length);
+      el.textContent = st.streamText.slice(Math.max(0, shown - 1800), shown);
+      el.scrollTop = el.scrollHeight;
+    }
   }
 
   function stopAiProgressPolling() {
@@ -2949,6 +3035,7 @@
       clearInterval(window.__aiProgressTimer);
       window.__aiProgressTimer = null;
     }
+    stopStreamTypewriter();
   }
 
   // 诊断期间轮询进度快照（仅飞行期间；返回/失败/离开即停）
@@ -2959,6 +3046,7 @@
         const snap = await providerApi('/api/ai/analyze-progress?jobId=' + encodeURIComponent(jobId), { method: 'GET', timeout: 5000 });
         applyProgressSnapshot(snap);
         renderProgressPanelDom();
+        ensureStreamTypewriter();
       } catch (e) {
         if (e && e.status === 404) {
           // 任务过期/服务重启：进度数据不可得，如实提示；诊断请求本身仍在飞行
@@ -3173,16 +3261,26 @@
     // 开始新一轮思考过程记录
     resetThinking();
     window.__thinkingFreshRun = true;
+    // 2026-12-01：诊断进度面板在点击瞬间即初始化渲染（含前置估值刷新的真实状态），
+    // 不再等 runAiDiagnostics 才出现——消除「点击后数秒无反馈」的空白期。
+    initAiProgressState('pre-diagnosis', localStorage.getItem('AI_PROVIDER') || '', localStorage.getItem('AI_MODEL_NAME') || '');
+    renderProgressPanelDom();
     // 若该账户 5 分钟内已在持仓页刷新过估值数据，直接使用，不再重复强制刷新
     const lastRefresh = (window.lastEstimatesRefreshAtByAccount || {})[a.name] || 0;
     if (Date.now() - lastRefresh < 5 * 60 * 1000) {
       pushThinking('刷新持仓估值', '持仓数据 5 分钟内已刷新过，直接使用本地缓存数据', 'done');
+      const st0 = window.aiProgressState;
+      if (st0) st0.steps[0].detail = '持仓数据 5 分钟内已刷新过，直接使用本地缓存';
+      renderProgressPanelDom();
       runAiDiagnostics(userQuery);
       return;
     }
     // P3.18：非交易时段不刷新估值（直接使用最近净值）——复用 live-estimates 的交易日判断
     if (typeof window.__isTradingDay === 'function' && !window.__isTradingDay(new Date())) {
       pushThinking('刷新持仓估值', '今日非交易日，跳过估值刷新，直接使用最近交易日净值', 'done');
+      const st0 = window.aiProgressState;
+      if (st0) st0.steps[0].detail = '今日非交易日，跳过估值刷新';
+      renderProgressPanelDom();
       runAiDiagnostics(userQuery);
       return;
     }
@@ -3193,6 +3291,12 @@
       if (text) text.textContent = '正在刷新最新数据…';
     }
     pushThinking('刷新持仓估值', `持仓数据超过 5 分钟未更新且为交易日，正在向服务端刷新 ${effectiveFundsOf(a).length} 只基金的最新估值/净值...`, 'running');
+    // 前置刷新期间同步更新进度面板（真实任务状态）
+    const st1 = window.aiProgressState;
+    if (st1) {
+      st1.steps[0].detail = `正在向服务端刷新 ${effectiveFundsOf(a).length} 只基金的最新估值/净值...`;
+      renderProgressPanelDom();
+    }
     await refreshAccountDataBeforeAi().catch(() => {});
     // 确保云端 user_data 已包含刚刷新的数据，DeepSeek 与持仓页面使用同一数据源
     if (typeof window.backupToCloud === 'function') {
