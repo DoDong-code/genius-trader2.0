@@ -136,7 +136,7 @@ test('analysis-export compact=1：holdings 变 {columns, rows} 宽表，端到�
 
   const { columns, rows } = exp.holdings;
   assert.ok(!Array.isArray(exp.holdings), 'compact 模式下 holdings 不再是数组');
-  assert.equal(columns.length, 40);
+  assert.equal(columns.length, 41);
   assert.equal(rows.length, 2);
   for (const row of rows) assert.equal(row.length, columns.length);
 

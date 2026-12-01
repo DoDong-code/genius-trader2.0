@@ -136,7 +136,7 @@ async function handleExternalApi(request, response, url) {
       processedAccounts.push({
         accountName: acc.name,
         totalValue: accountValue,
-        // —— 统一标准紧凑 JSON（与内部 AI 同一构建入口；schemaVersion=1）——
+        // —— 统一标准紧凑 JSON（与内部 AI 同一构建入口；schemaVersion=2，v2 新增 recentTrades 列）——
         // holdingColumns[i] 对应 holdingRows[j][i]；百分比已格式化（'—'=缺失）；账户=[名称,基金数上限,总资产]
         schemaVersion: entry.json.schemaVersion,
         account: entry.json.account,

@@ -122,8 +122,8 @@ function buildPositionNarrative(holdings, closedPositions) {
   holdings.forEach((h) => {
     const txs = Array.isArray(h.transactions) ? h.transactions : [];
     if (txs.length === 0) return;
-    const buys = txs.filter((t) => /买|加|申购|定投|入/i.test(t.type || ""));
-    const sells = txs.filter((t) => /卖|减|赎|出|清/i.test(t.type || ""));
+    const buys = txs.filter((t) => /买|加|申购|定投|入|buy/i.test(t.type || ""));
+    const sells = txs.filter((t) => /卖|减|赎|出|清|sell/i.test(t.type || ""));
     const buyAmt = buys.reduce((s, t) => s + money(t.amount), 0);
     const sellAmt = sells.reduce((s, t) => s + money(t.amount), 0);
     const tail = `${h.name || h.code || ""}（${h.code || ""}）：近期买入约 ${fmtMoney(buyAmt)}、卖出约 ${fmtMoney(sellAmt)}`;
@@ -184,7 +184,7 @@ ${data.dataWarnings.map((w) => `- ${w}`).join("\n")}
   const combination = data.combinationSummary || "未提供";
   const analysisTable = data.analysisTable && Array.isArray(data.analysisTable.funds) && data.analysisTable.funds.length > 0 ? data.analysisTable : null;
   const tableBlock = analysisTable ? [
-    '列说明：amount/cost/profit=金额(元)；profitPct=盈亏率(成本口径=盈亏/成本)；todayPct=今日估算涨跌；1m/3m/6m/1y=近1/3/6/12月收益率；mdd=近1年最大回撤；ddHigh=距近1年高点回撤；trend=趋势(up/sideways/down/unknown)；rel1m/rel6m/rel1y=近1/6/12月相对基准超额；navDate=计算所用净值日期；topHoldings=前十大重仓摘要(最新报告期，"无数据"=未获取到，不要编造)；overlapDetail=与其他持仓基金的重仓重合明细(股票:本x%/彼基金代码 y%，最多3条，"无数据"=未判定或未获取)。百分比已格式化为字符串，「—」= 数据缺失，严禁编造或重复换算。',
+    '列说明：amount/cost/profit=金额(元)；profitPct=盈亏率(成本口径=盈亏/成本)；todayPct=今日估算涨跌；1m/3m/6m/1y=近1/3/6/12月收益率；mdd=近1年最大回撤；ddHigh=距近1年高点回撤；trend=趋势(up/sideways/down/unknown)；rel1m/rel6m/rel1y=近1/6/12月相对基准超额；navDate=计算所用净值日期；topHoldings=前十大重仓摘要(最新报告期，"无数据"=未获取到，不要编造)；overlapDetail=与其他持仓基金的重仓重合明细(股票:本x%/彼基金代码 y%，最多3条，"无数据"=未判定或未获取)；recentTrades=近期加减仓(最近5笔同步/记账推导，格式 MM-DD加仓50元 或 MM-DD减仓55元，"—"=无交易记录)。百分比已格式化为字符串，「—」= 数据缺失，严禁编造或重复换算。',
     analysisTable.columns.join(" | "),
     ...analysisTable.funds.map((row) => row.join(" | "))
   ].join("\n") : null;

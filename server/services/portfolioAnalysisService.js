@@ -197,15 +197,33 @@ function formatMoneyCell(v) {
 }
 
 /**
+ * 近期加减仓紧凑串（AI 表 recentTrades 列，2026-12-01）：
+ * 输入 transactions（enrichFund 已按日期倒序、最多 8 条）→ 最近 5 笔
+ * 「MM-DD加仓50元 / MM-DD减仓55元」；兼容 buy/sell 与中文类型；无记录 '—'。
+ */
+function formatRecentTradesCell(transactions) {
+  const txs = (Array.isArray(transactions) ? transactions : [])
+    .filter(t => t && typeof t === 'object' && t.date)
+    .slice(0, 5);
+  if (!txs.length) return '—';
+  return txs.map(t => {
+    const rawType = String(t.type || '');
+    const isSell = rawType === 'sell' || /卖|减|赎|出|清/.test(rawType);
+    const amount = Math.abs(Number(t.amount) || 0);
+    return `${String(t.date).slice(5, 10)}${isSell ? '减仓' : '加仓'}${Math.round(amount)}元`;
+  }).join(' ');
+}
+
+/**
  * 紧凑 AI 数据表：一次定义列名，行数据严格对齐 columns。
  * 覆盖 盈亏(成本口径)/今日/1m/3m/6m/1y/最大回撤/距高点回撤/趋势/基准超额(1m/6m/1y)/净值日期/
- * 前十大重仓摘要/重合明细，替代逐基金多层 performance/benchmark/history 冗长块。空值一律 '—'。
+ * 前十大重仓摘要/重合明细/近期加减仓，替代逐基金多层 performance/benchmark/history 冗长块。空值一律 '—'。
  */
 function buildAnalysisTable(holdings) {
   const columns = [
     'code', 'name', 'amount', 'cost', 'profit', 'profitPct', 'todayPct',
     '1m', '3m', '6m', '1y', 'mdd', 'ddHigh', 'trend', 'rel1m', 'rel6m', 'rel1y',
-    'navDate', 'topHoldings', 'overlapDetail'
+    'navDate', 'topHoldings', 'overlapDetail', 'recentTrades'
   ];
   const funds = (Array.isArray(holdings) ? holdings : []).map(h => {
     const perf = h.performance || {};
@@ -229,7 +247,8 @@ function buildAnalysisTable(holdings) {
       formatPctCell(h.benchmark && h.benchmark.relativeReturn1y),
       perf.dataAsOf || '',
       (h.topHoldings === null || h.topHoldings === undefined) ? '无数据' : String(h.topHoldings),
-      (h.overlapDetail === null || h.overlapDetail === undefined) ? '无数据' : String(h.overlapDetail)
+      (h.overlapDetail === null || h.overlapDetail === undefined) ? '无数据' : String(h.overlapDetail),
+      formatRecentTradesCell(h.transactions)
     ];
   });
   return { columns, funds };
@@ -265,6 +284,9 @@ const COMPACT_EXPORT_HOLDING_SPECS = [
   ['navHistory', h => h.navHistory],
   ['topHoldings', h => h.topHoldings],
   ['overlapDetail', h => h.overlapDetail],
+  // 交易点（买入/卖出/加仓/减仓，最新在前）：同步账户由同步差异推导，手动账户为用户记账；
+  // 数组原样透传（[{type,date,amount,...}]），无记录 []。
+  ['transactions', h => Array.isArray(h.transactions) ? h.transactions : []],
   // performance（原名直取；dataAsOf → perfDataAsOf，与基准日期列区分）
   ['return1m', h => h.performance ? h.performance.return1m : null],
   ['return3m', h => h.performance ? h.performance.return3m : null],
@@ -314,7 +336,8 @@ function buildCompactExport(payload) {
 // ─────────────────────────────────────────────
 
 /** 标准 JSON 结构版本（仅随结构变更递增；参与缓存键，不作随意变化的字段） */
-const STANDARD_ANALYSIS_JSON_SCHEMA_VERSION = 1;
+// v2（2026-12-01）：buildAnalysisTable 新增 recentTrades 列（近期加减仓交易点）
+const STANDARD_ANALYSIS_JSON_SCHEMA_VERSION = 2;
 /** 标准 JSON 跨请求复用窗口（默认 5 分钟）。构建成本 = 今日估值链 + 净值历史 + 基准 + 重合查询 */
 const ANALYSIS_JSON_TTL_MS = Number(process.env.ANALYSIS_JSON_TTL_MS || 300000);
 /** 单进程共享缓存：key → { expiresAt, value:{portfolio,json} }（已构建）或 { promise }（构建中） */

@@ -486,7 +486,12 @@ async function handleFundApi(request, response, url) {
             allocation: h.allocation || null,
             // 基金间重仓股重叠明细（computeOverlapMap 共用遍历产出，enrichFund 已挂 h）；
             // 无数据/单只基金时为 null，禁止冒充「无重合」。
-            overlapDetail: h.overlapDetail === undefined ? null : h.overlapDetail
+            overlapDetail: h.overlapDetail === undefined ? null : h.overlapDetail,
+            // 交易点（买入/卖出/加仓/减仓，最新在前）：同步账户由同步差异推导（portfolioService），
+            // 手动账户为用户记账；rawFund 全量优先，回退 enrichFund 近 8 条；无记录 []。
+            transactions: (rawFund && Array.isArray(rawFund.transactions))
+              ? rawFund.transactions
+              : (Array.isArray(h.transactions) ? h.transactions : [])
           });
         }
         return {

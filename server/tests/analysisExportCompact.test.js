@@ -30,6 +30,11 @@ function mockExportPayload() {
         navHistory: '2026-09-22 至 2026-10-20: 1.8384, 1.6893',
         topHoldings: '宁德时代(0.04%), 贵州茅台(0.02%)',
         overlapDetail: null,
+        transactions: [
+          { type: 'buy', amount: 100, date: '2026-08-01' },
+          { type: 'buy', amount: 50, date: '2026-12-01' },
+          { type: 'sell', amount: 55, date: '2026-12-01' }
+        ],
         performance: {
           return1m: -0.073646, return3m: -0.086371, return6m: -0.104295, return1y: -0.058466,
           maxDrawdown1y: -0.159719, drawdownFromHigh1y: -0.159719, volatility20d: 0.12849,
@@ -58,6 +63,7 @@ function mockExportPayload() {
         navHistory: '',
         topHoldings: '',
         overlapDetail: '台积电:本10.06%/彼018147 10.26%',
+        transactions: [],
         performance: null,     // 整组缺失 → 该组列全 null
         benchmark: null,
         allocation: { role: null, sector: '科技成长', maxAmount: null, overlapWarning: true }
@@ -75,17 +81,18 @@ function rowToObj(compact, rowIdx) {
 test('buildCompactExport：列数恒等于每行长度，列顺序固定', () => {
   const out = buildCompactExport(mockExportPayload());
   assert.ok(Array.isArray(out.holdings.columns));
-  assert.equal(out.holdings.columns.length, 40);
+  assert.equal(out.holdings.columns.length, 41);
   for (const row of out.holdings.rows) {
     assert.equal(row.length, out.holdings.columns.length);
   }
   // 列顺序由 specs 显式声明，不依赖对象属性偶然顺序
   assert.equal(out.holdings.columns[0], 'code');
   assert.equal(out.holdings.columns[13], 'overlapDetail');
-  assert.equal(out.holdings.columns[14], 'return1m');
-  assert.equal(out.holdings.columns[24], 'benchName');
-  assert.equal(out.holdings.columns[36], 'role');
-  assert.equal(out.holdings.columns[39], 'overlapWarning');
+  assert.equal(out.holdings.columns[14], 'transactions');
+  assert.equal(out.holdings.columns[15], 'return1m');
+  assert.equal(out.holdings.columns[25], 'benchName');
+  assert.equal(out.holdings.columns[37], 'role');
+  assert.equal(out.holdings.columns[40], 'overlapWarning');
 });
 
 test('buildCompactExport：字段值一一对应，无丢失（逐字段映射断言）', () => {
@@ -99,6 +106,8 @@ test('buildCompactExport：字段值一一对应，无丢失（逐字段映射�
     assert.equal(r0[k], h0[k] === undefined ? null : h0[k], `顶层 ${k}`);
   }
   assert.equal(r0.subAccount, null);
+  // transactions 交易点数组原样透传（不重排、不截断）
+  assert.deepEqual(r0.transactions, h0.transactions);
   // performance 组逐一相等（dataAsOf → perfDataAsOf）
   const p0 = h0.performance;
   for (const k of ['return1m', 'return3m', 'return6m', 'return1y', 'maxDrawdown1y',
@@ -122,8 +131,8 @@ test('buildCompactExport：字段值一一对应，无丢失（逐字段映射�
   for (const k of ['role', 'sector', 'maxAmount', 'overlapWarning']) {
     assert.equal(r0[k], a0[k], `allocation ${k}`);
   }
-  // 列数 = 顶层14 + performance10 + benchmark12 + allocation4，无孤儿列
-  assert.equal(out.holdings.columns.length, 14 + 10 + 12 + 4);
+  // 列数 = 顶层15（含 transactions）+ performance10 + benchmark12 + allocation4，无孤儿列
+  assert.equal(out.holdings.columns.length, 15 + 10 + 12 + 4);
 });
 
 test('buildCompactExport：performance/benchmark/allocation 拍平且列名无冲突', () => {
@@ -170,7 +179,7 @@ test('buildCompactExport：非数组字段（account/strategies/portfolioSummary
 test('buildCompactExport：空持仓 / null payload 边界', () => {
   const empty = buildCompactExport({ account: { name: 'x' }, holdings: [] });
   assert.deepEqual(empty.holdings, { columns: empty.holdings.columns, rows: [] });
-  assert.equal(empty.holdings.columns.length, 40);
+  assert.equal(empty.holdings.columns.length, 41);
   assert.equal(buildCompactExport(null), null);
   assert.equal(buildCompactExport(undefined), undefined);
 });

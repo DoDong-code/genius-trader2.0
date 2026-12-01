@@ -64,6 +64,11 @@ test('buildAnalysisTable：列数一致、行严格对齐 columns、空值 —',
   const holdings = [{
     code: '013309', name: '易方达恒生科技C', amount: 11137.08, cost: 15910.48,
     profit: -4773.40, profitRate: -0.30, todayEstimate: 0.0097,
+    transactions: [
+      { type: 'buy', amount: 50, date: '2026-12-01' },
+      { type: 'sell', amount: 55, date: '2026-11-20' },
+      { type: 'buy', amount: 100, date: '2026-08-01' }
+    ],
     performance: {
       return1m: -0.0573, return3m: -0.1450, return6m: -0.1802, return1y: -0.3567,
       maxDrawdown1y: -0.3653, drawdownFromHigh1y: -0.3653, trend: 'down', dataAsOf: '2026-10-15'
@@ -79,7 +84,7 @@ test('buildAnalysisTable：列数一致、行严格对齐 columns、空值 —',
   assert.deepEqual(table.columns, [
     'code', 'name', 'amount', 'cost', 'profit', 'profitPct', 'todayPct',
     '1m', '3m', '6m', '1y', 'mdd', 'ddHigh', 'trend', 'rel1m', 'rel6m', 'rel1y',
-    'navDate', 'topHoldings', 'overlapDetail'
+    'navDate', 'topHoldings', 'overlapDetail', 'recentTrades'
   ]);
   assert.equal(table.funds.length, 2);
   for (const row of table.funds) assert.equal(row.length, table.columns.length);
@@ -94,11 +99,32 @@ test('buildAnalysisTable：列数一致、行严格对齐 columns、空值 —',
   assert.equal(r0[17], '2026-10-15'); // navDate
   assert.equal(r0[18], '无数据');   // topHoldings 缺失 → 明确标注，不冒充
   assert.equal(r0[19], '无数据');   // overlapDetail 缺失 → 明确标注
+  assert.equal(r0[20], '12-01加仓50元 11-20减仓55元 08-01加仓100元'); // recentTrades（最新在前）
   const r1 = table.funds[1];
   assert.equal(r1[5], '—');   // profitRate=null → —，禁止 0.00% 冒充
   assert.equal(r1[7], '—');
   assert.equal(r1[13], 'unknown');
   assert.equal(r1[17], '');
+  assert.equal(r1[20], '—');  // 无交易记录 → —
+});
+
+test('buildAnalysisTable：recentTrades 兼容中文类型 + 超过 5 笔截断', () => {
+  const holdings = [{
+    code: '000001', name: '测试基金', amount: 100, cost: 100, profit: 0,
+    performance: {}, benchmark: {},
+    transactions: [
+      { type: '加仓', amount: 30, date: '2026-12-01' },
+      { type: '赎回', amount: 40, date: '2026-11-28' },
+      { type: 'buy', amount: 10, date: '2026-11-27' },
+      { type: 'sell', amount: 20, date: '2026-11-26' },
+      { type: 'buy', amount: 5, date: '2026-11-25' },
+      { type: 'buy', amount: 6, date: '2026-11-24' }
+    ]
+  }];
+  const table = portfolioAnalysisService.buildAnalysisTable(holdings);
+  const row = table.funds[0];
+  // 只取最近 5 笔；中文类型 加仓/赎回 与英文 buy/sell 均正确识别
+  assert.equal(row[20], '12-01加仓30元 11-28减仓40元 11-27加仓10元 11-26减仓20元 11-25加仓5元');
 });
 
 test('buildAnalysisTable：topHoldings/overlapDetail 有数据时原样透传（不重复格式化）', () => {

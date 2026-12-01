@@ -222,7 +222,8 @@ test('只读 Token：GET /api/external/analysis/ai 返回统一标准紧凑 JSON
   assert.deepEqual(acc.strategies, ['纪律：不追高']);
 
   // —— 统一标准紧凑 JSON（2026-10-21）：与内部 AI 同一构建入口 + 同一份 schema ——
-  assert.equal(acc.schemaVersion, 1);
+  // v2（2026-12-01）：buildAnalysisTable 新增 recentTrades 列
+  assert.equal(acc.schemaVersion, 2);
   assert.deepEqual(acc.account, ['核心AI账户', 1, 3000]);
   assert.ok(Array.isArray(acc.holdingColumns));
   assert.ok(Array.isArray(acc.holdingRows));
@@ -230,7 +231,7 @@ test('只读 Token：GET /api/external/analysis/ai 返回统一标准紧凑 JSON
   // columns 与每行列数严格一致
   assert.equal(acc.holdingRows[0].length, acc.holdingColumns.length);
   // 关键列存在（字段映射唯一来源 = buildAnalysisTable）
-  ['code', 'name', 'amount', 'cost', 'profit', 'profitPct', 'todayPct', 'mdd', 'trend', 'navDate', 'topHoldings', 'overlapDetail']
+  ['code', 'name', 'amount', 'cost', 'profit', 'profitPct', 'todayPct', 'mdd', 'trend', 'navDate', 'topHoldings', 'overlapDetail', 'recentTrades']
     .forEach(c => assert.ok(acc.holdingColumns.includes(c), `holdingColumns 应包含 ${c}`));
   const idx = c => acc.holdingColumns.indexOf(c);
   assert.equal(acc.holdingRows[0][idx('code')], '000001');
