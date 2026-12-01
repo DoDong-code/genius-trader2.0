@@ -374,6 +374,8 @@
       rebalanceSuggestion,
       hasAi: Boolean(aiResult),
       summary: (aiResult && !isAiDelusional && aiResult.summary) ? aiResult.summary : null,
+      // 结构化 summary（2026-12-01 可读性优化）：五模块分区渲染；旧缓存无此字段 → 前端回退整段文本
+      summaryStructured: (aiResult && !isAiDelusional && aiResult.summaryStructured) ? aiResult.summaryStructured : null,
       rows,
       aiResult
     };
@@ -447,13 +449,100 @@
     return { matched, rules };
   }
 
+  /**
+   * 结构化 summary 分区渲染（2026-12-01 可读性优化）：
+   * 五个独立模块（今日整体策略 / 今日重点操作 / 暂不操作的重点基金 / 组合风险 / 做T机会），
+   * 替代原来一整段连续文字。无结构化字段（旧缓存）返回 ''，由调用方回退整段文本渲染，
+   * 绝不做换行符/正则拆分。总览「今日操作建议」模块与分析页共用同一渲染。
+   */
+  function renderSummaryModulesHtml(structured) {
+    if (!structured || typeof structured !== 'object') return '';
+    const strategy = String(structured.overallStrategy || '').trim();
+    if (!strategy) return ''; // 新格式标记：无 overallStrategy 视为旧结果，整体回退
+    const actions = Array.isArray(structured.keyActions) ? structured.keyActions : [];
+    const watchRisks = Array.isArray(structured.watchRisks) ? structured.watchRisks : [];
+    const risks = Array.isArray(structured.portfolioRisks) ? structured.portfolioRisks : [];
+    const tOpp = structured.tOpportunity || null;
+    const hasTOpp = Boolean(tOpp && tOpp.hasOpportunity);
+
+    const actionTagClass = { buy: 'asm-tag-buy', sell: 'asm-tag-sell', t: 'asm-tag-t' };
+    const actionsHtml = actions.length ? actions.map(k => {
+      const cls = actionTagClass[k.action] || 'asm-tag-t';
+      const cond = String(k.condition || '').trim();
+      return `
+        <li class="asm-action-item">
+          <div class="asm-action-head">
+            <span class="asm-fund">${esc(String(k.fundName || ''))}</span>
+            <span class="asm-action-tag ${cls}">${esc(String(k.actionLabel || ''))}</span>
+          </div>
+          ${String(k.reason || '').trim() ? `<p class="asm-action-reason">${esc(String(k.reason))}</p>` : ''}
+          ${cond ? `<p class="asm-action-cond">触发条件 / 建议金额：${esc(cond)}</p>` : ''}
+        </li>
+      `;
+    }).join('') : '<li class="asm-empty">今日暂无明确操作机会</li>';
+
+    const watchHtml = watchRisks.length ? `
+      <div class="asm-section">
+        <div class="asm-section-title">暂不操作的重点基金</div>
+        <ul class="asm-watch-list">
+          ${watchRisks.map(w => `
+            <li class="asm-watch-item">
+              <span class="asm-fund">${esc(String(w.fundName || ''))}</span>
+              <span class="asm-watch-reason">${esc(String(w.reason || ''))}</span>
+            </li>
+          `).join('')}
+        </ul>
+      </div>
+    ` : '';
+
+    const risksHtml = risks.length ? `
+      <div class="asm-section">
+        <div class="asm-section-title">组合风险</div>
+        <ul class="asm-risk-list">
+          ${risks.map(r => `<li class="asm-risk-item">${esc(String(r))}</li>`).join('')}
+        </ul>
+      </div>
+    ` : '';
+
+    const tHtml = `
+      <div class="asm-section">
+        <div class="asm-section-title">做T机会</div>
+        ${hasTOpp ? `
+          <div class="asm-topp asm-topp-yes">
+            <p class="asm-topp-fund">${esc(String(tOpp.fund || ''))}</p>
+            ${String(tOpp.status || '').trim() ? `<p class="asm-topp-row"><span class="asm-topp-k">当前状态</span>${esc(String(tOpp.status))}</p>` : ''}
+            ${String(tOpp.reducePlan || '').trim() ? `<p class="asm-topp-row"><span class="asm-topp-k">建议减仓</span>${esc(String(tOpp.reducePlan))}</p>` : ''}
+            ${String(tOpp.buybackPlan || '').trim() ? `<p class="asm-topp-row"><span class="asm-topp-k">接回条件</span>${esc(String(tOpp.buybackPlan))}</p>` : ''}
+            ${String(tOpp.detail || '').trim() ? `<p class="asm-action-cond">${esc(String(tOpp.detail))}</p>` : ''}
+          </div>
+        ` : `<p class="asm-empty">今日暂无符合条件的做T机会</p>`}
+      </div>
+    `;
+
+    return `
+      <div class="ai-summary-modules">
+        <div class="asm-strategy">
+          <span class="asm-eyebrow">今日整体策略</span>
+          <p class="asm-strategy-text">${esc(strategy)}</p>
+        </div>
+        <div class="asm-section">
+          <div class="asm-section-title">今日重点操作</div>
+          <ul class="asm-actions">${actionsHtml}</ul>
+        </div>
+        ${watchHtml}
+        ${risksHtml}
+        ${tHtml}
+      </div>
+    `;
+  }
+
   function buildTodayAdviceModule(a) {
     const report = buildDecisionReport(a);
-    const summaryHtml = report.summary ? `
+    const summaryHtml = renderSummaryModulesHtml(report.summaryStructured) || (report.summary ? `
       <div class="today-advice-summary"><strong>今日操作建议的总结：</strong>${esc(report.summary)}</div>
     ` : `
       <div class="today-advice-empty">今日操作建议总结尚未生成，点击右上角 › 前往分析页运行 AI 诊断</div>
-    `;
+    `);
 
     const todayKey = new Date().toLocaleDateString('en-CA');
     const updatedTime = localStorage.getItem('TODAY_ADVICE_AUTO_UPDATED_TIME_' + todayKey) || '';
@@ -989,11 +1078,11 @@
             <div id="ai-answer-window" style="background: rgba(255,255,255,0.9); border: 1px solid rgba(0,0,0,0.08); border-radius: 12px; padding: 14px 34px 14px 16px; font-size: 13px; color: #1d1d1f; line-height: 1.7; box-shadow: 0 2px 10px rgba(0,0,0,0.03); white-space: pre-wrap; word-break: break-word;"></div>
           </div>
 
-          ${summary ? `
+          ${renderSummaryModulesHtml(report.summaryStructured) || (summary ? `
           <div style="background: rgba(22, 100, 255, 0.03); border-left: 4px solid #1764ff; padding: 14px 18px; border-radius: 8px; font-size: 13.5px; color: #1d1d1f; line-height: 1.6; margin-top: 12px;">
             <strong>今日操作建议的总结：</strong>${esc(summary)}
           </div>
-          ` : ''}
+          ` : '')}
 
           <!-- 分析来源信息（仅展示模型与时间，已移除健康度/风险评分/组合配比建议） -->
           ${totalAssets > 0 ? `

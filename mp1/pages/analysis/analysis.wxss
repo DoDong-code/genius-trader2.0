@@ -742,3 +742,139 @@
   color: #ff9500;
   line-height: 1.5;
 }
+
+/* ── 结构化 AI 总结（五模块分区渲染，2026-12-01 可读性优化） ── */
+.asm-strategy {
+  background: rgba(23, 100, 255, 0.06);
+  border: 1rpx solid rgba(23, 100, 255, 0.16);
+  border-radius: 16rpx;
+  padding: 20rpx 24rpx;
+  margin-bottom: 24rpx;
+  display: flex;
+  flex-direction: column;
+}
+.asm-eyebrow {
+  font-size: 22rpx;
+  font-weight: 700;
+  color: #1764ff;
+  letter-spacing: 0.04em;
+  margin-bottom: 8rpx;
+}
+.asm-strategy-text {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1d1d1f;
+  line-height: 1.55;
+}
+.asm-section {
+  margin-bottom: 24rpx;
+  display: flex;
+  flex-direction: column;
+}
+.asm-section-title {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #86868b;
+  margin-bottom: 12rpx;
+}
+.asm-action-item {
+  padding: 18rpx 22rpx;
+  background: #ffffff;
+  border: 1rpx solid rgba(0, 0, 0, 0.07);
+  border-radius: 16rpx;
+  margin-bottom: 12rpx;
+  display: flex;
+  flex-direction: column;
+}
+.asm-action-item:last-child { margin-bottom: 0; }
+.asm-action-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+.asm-fund {
+  font-size: 28rpx;
+  font-weight: 650;
+  color: #1d1d1f;
+}
+.asm-fund-sm { font-size: 26rpx; }
+.asm-action-tag {
+  display: inline-block;
+  font-size: 20rpx;
+  font-weight: 700;
+  padding: 4rpx 16rpx;
+  border-radius: 999rpx;
+}
+.asm-tag-buy { background: rgba(230, 44, 59, 0.08); color: #e62c3b; }
+.asm-tag-sell { background: rgba(255, 149, 0, 0.10); color: #c97700; }
+.asm-tag-t { background: rgba(23, 100, 255, 0.08); color: #1764ff; }
+.asm-action-reason {
+  margin-top: 10rpx;
+  font-size: 25rpx;
+  color: #3a3a3c;
+  line-height: 1.55;
+}
+.asm-action-cond {
+  margin-top: 8rpx;
+  font-size: 23rpx;
+  color: #6e6e73;
+  line-height: 1.5;
+}
+.asm-empty {
+  font-size: 25rpx;
+  color: #86868b;
+  padding: 4rpx 0;
+}
+.asm-watch-item {
+  display: flex;
+  flex-direction: column;
+  padding: 12rpx 0;
+  border-bottom: 1rpx solid rgba(0, 0, 0, 0.05);
+}
+.asm-watch-item:last-child { border-bottom: 0; }
+.asm-watch-reason {
+  margin-top: 4rpx;
+  font-size: 24rpx;
+  color: #6e6e73;
+  line-height: 1.5;
+}
+.asm-risk-item {
+  position: relative;
+  padding: 8rpx 0 8rpx 28rpx;
+}
+.asm-risk-item::before {
+  content: '';
+  position: absolute;
+  left: 4rpx;
+  top: 20rpx;
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: #ff9f0a;
+}
+.asm-risk-text {
+  font-size: 25rpx;
+  color: #3a3a3c;
+  line-height: 1.55;
+}
+.asm-topp {
+  padding: 18rpx 22rpx;
+  border-radius: 16rpx;
+  border: 1rpx solid rgba(23, 100, 255, 0.16);
+  background: rgba(23, 100, 255, 0.04);
+  display: flex;
+  flex-direction: column;
+}
+.asm-topp-fund {
+  font-size: 28rpx;
+  font-weight: 650;
+  color: #1d1d1f;
+  margin-bottom: 6rpx;
+}
+.asm-topp-row {
+  margin-top: 6rpx;
+  font-size: 24rpx;
+  color: #3a3a3c;
+  line-height: 1.5;
+}

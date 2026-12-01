@@ -17,6 +17,62 @@ export interface PortfolioData {
   }>;
 }
 
+// ─────────────────────────────────────────────
+// 结构化 summary（2026-12-01 可读性优化）：
+// 把原来一整段 summary 文字拆为五个独立模块，前端分区渲染。
+// 兼容策略：summary 字符串保留不删（旧消费方/旧缓存不受影响），
+// 新字段由 normalizeAnalysis 归一化后经 summaryStructured 透传。
+// ─────────────────────────────────────────────
+
+export interface SummaryKeyAction {
+  /** 基金简称（代码），如「建信新兴市场（013309）」 */
+  fundName: string;
+  fundCode?: string;
+  /** 标准动作枚举 buy/sell/t */
+  action?: string;
+  /** 中文动作标签（加仓/减仓/做T） */
+  actionLabel?: string;
+  /** 具体操作理由 */
+  reason?: string;
+  /** 触发条件或建议金额（无则空） */
+  condition?: string;
+}
+
+export interface SummaryWatchRisk {
+  /** 基金简称（代码） */
+  fundName: string;
+  /** 暂不操作的原因 / 风险提示（仅风险提示，不得伪装成交易建议） */
+  reason?: string;
+}
+
+export interface SummaryTOpportunity {
+  /** 是否存在符合历史数据条件的做T机会 */
+  hasOpportunity?: boolean;
+  /** 对应基金（简称（代码）） */
+  fund?: string;
+  /** 当前状态 */
+  status?: string;
+  /** 建议减仓比例或金额 */
+  reducePlan?: string;
+  /** 预计什么条件考虑接回 */
+  buybackPlan?: string;
+  /** 无机会时的说明文案（如「今日暂无符合条件的做T机会」） */
+  detail?: string;
+}
+
+export interface SummaryStructured {
+  /** 今日整体策略（一句话） */
+  overallStrategy?: string;
+  /** 今日重点操作（只放真正要执行的操作，按重要程度排列） */
+  keyActions?: SummaryKeyAction[];
+  /** 暂不操作但值得特别提醒风险的基金（不重复展示全部持仓） */
+  watchRisks?: SummaryWatchRisk[];
+  /** 组合风险（最多 3 条，每条先结论后数据依据） */
+  portfolioRisks?: string[];
+  /** 做T机会（无机会时 AI 返回 hasOpportunity=false，前端固定展示「今日暂无符合条件的做T机会」） */
+  tOpportunity?: SummaryTOpportunity | null;
+}
+
 export interface AnalysisResponse {
   healthScore: number | null;
   healthText: string;
@@ -25,6 +81,8 @@ export interface AnalysisResponse {
   riskScore: number | null;
   summary: string;
   rebalanceSuggestion?: string;
+  /** 结构化 summary（新格式；旧缓存/旧 AI 返回为 null，前端回退整段 summary 渲染） */
+  summaryStructured?: SummaryStructured | null;
   suggestions: Array<{
     fund: string;
     code: string;

@@ -74,12 +74,69 @@
       </scroll-view>
     </view>
 
-    <!-- AI Diagnostic Summary (No Splitter Line - Unified) -->
-    <view class="ai-summary-container" wx:if="{{aiSummary && !aiAnswer && !isLoading}}">
+    <!-- AI Diagnostic Summary：结构化五模块分区渲染（2026-12-01）；
+         旧缓存无结构化字段时回退整段文本 -->
+    <view class="ai-summary-container" wx:if="{{(summaryStructured || aiSummary) && !aiAnswer && !isLoading}}">
       <view class="ai-badge-row">
-        <text class="ai-badge bg-green">今日操作建议的总结</text>
+        <text class="ai-badge bg-green">今日操作建议</text>
       </view>
-      <scroll-view scroll-y show-scrollbar="{{false}}" class="ai-answer-scroll">
+
+      <block wx:if="{{summaryStructured}}">
+        <!-- 今日整体策略（顶部突出，一句话） -->
+        <view class="asm-strategy" wx:if="{{summaryStructured.overallStrategy}}">
+          <text class="asm-eyebrow">今日整体策略</text>
+          <text class="asm-strategy-text">{{summaryStructured.overallStrategy}}</text>
+        </view>
+
+        <!-- 今日重点操作（只展示真正要执行的操作） -->
+        <view class="asm-section">
+          <text class="asm-section-title">今日重点操作</text>
+          <block wx:if="{{summaryStructured.keyActions.length > 0}}">
+            <view class="asm-action-item" wx:for="{{summaryStructured.keyActions}}" wx:key="index">
+              <view class="asm-action-head">
+                <text class="asm-fund">{{item.fundName}}</text>
+                <text class="asm-action-tag asm-tag-{{item.action}}">{{item.actionLabel}}</text>
+              </view>
+              <text class="asm-action-reason" wx:if="{{item.reason}}">{{item.reason}}</text>
+              <text class="asm-action-cond" wx:if="{{item.condition}}">触发条件 / 建议金额：{{item.condition}}</text>
+            </view>
+          </block>
+          <text class="asm-empty" wx:else>今日暂无明确操作机会</text>
+        </view>
+
+        <!-- 暂不操作的重点基金（仅风险提示，不重复罗列全部持仓） -->
+        <view class="asm-section" wx:if="{{summaryStructured.watchRisks.length > 0}}">
+          <text class="asm-section-title">暂不操作的重点基金</text>
+          <view class="asm-watch-item" wx:for="{{summaryStructured.watchRisks}}" wx:key="index">
+            <text class="asm-fund asm-fund-sm">{{item.fundName}}</text>
+            <text class="asm-watch-reason" wx:if="{{item.reason}}">{{item.reason}}</text>
+          </view>
+        </view>
+
+        <!-- 组合风险（最多 3 条，先结论后数据依据） -->
+        <view class="asm-section" wx:if="{{summaryStructured.portfolioRisks.length > 0}}">
+          <text class="asm-section-title">组合风险</text>
+          <view class="asm-risk-item" wx:for="{{summaryStructured.portfolioRisks}}" wx:key="index">
+            <text class="asm-risk-text">{{item}}</text>
+          </view>
+        </view>
+
+        <!-- 做T机会（独立区域；无机会时简洁展示） -->
+        <view class="asm-section">
+          <text class="asm-section-title">做T机会</text>
+          <view class="asm-topp" wx:if="{{summaryStructured.tOpportunity && summaryStructured.tOpportunity.hasOpportunity}}">
+            <text class="asm-topp-fund" wx:if="{{summaryStructured.tOpportunity.fund}}">{{summaryStructured.tOpportunity.fund}}</text>
+            <text class="asm-topp-row" wx:if="{{summaryStructured.tOpportunity.status}}">当前状态：{{summaryStructured.tOpportunity.status}}</text>
+            <text class="asm-topp-row" wx:if="{{summaryStructured.tOpportunity.reducePlan}}">建议减仓：{{summaryStructured.tOpportunity.reducePlan}}</text>
+            <text class="asm-topp-row" wx:if="{{summaryStructured.tOpportunity.buybackPlan}}">接回条件：{{summaryStructured.tOpportunity.buybackPlan}}</text>
+            <text class="asm-action-cond" wx:if="{{summaryStructured.tOpportunity.detail}}">{{summaryStructured.tOpportunity.detail}}</text>
+          </view>
+          <text class="asm-empty" wx:else>今日暂无符合条件的做T机会</text>
+        </view>
+      </block>
+
+      <!-- 旧缓存回退：整段 summary 文本 -->
+      <scroll-view wx:else scroll-y show-scrollbar="{{false}}" class="ai-answer-scroll">
         <text class="ai-answer-text">{{aiSummary}}</text>
       </scroll-view>
     </view>

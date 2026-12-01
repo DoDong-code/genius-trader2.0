@@ -26,6 +26,8 @@ Page({
     loadingText: '',
     aiAnswer: '',
     aiSummary: '',
+    // 结构化 AI 总结（2026-12-01 可读性优化）：五模块分区渲染；null 时回退整段 aiSummary 文本
+    summaryStructured: null,
 
     // Decision report metrics
     report: null,
@@ -95,6 +97,7 @@ Page({
       report,
       hasAi: report.hasAi,
       aiSummary: report.summary || '',
+      summaryStructured: report.summaryStructured || null,
       aiAnalysisTime,
       aiModelName,
       lastUserQuery,
@@ -493,6 +496,8 @@ Page({
       rebalanceSuggestion,
       hasAi: Boolean(aiResult),
       summary: aiResult && aiResult.summary ? aiResult.summary : null,
+      // 结构化 summary（normalizeAnalysis 输出，随 LAST_AI_ANALYSIS_ 缓存透传；旧缓存为 null）
+      summaryStructured: (aiResult && aiResult.summaryStructured) || null,
       rows,
       displayRows,
       actionRows: rows.filter(r => r.actionType === 'buy' || r.actionType === 'sell' || r.actionType === 't'),

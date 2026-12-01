@@ -38,12 +38,29 @@ const LOCAL_FALLBACK_ANALYSIS_INSTRUCTION = `你是一个真正理解这个基�
 【summary 必须回答（不限制句数，但五项都要覆盖）】
 ① 今日整体是否需要操作；② 哪些基金需要重点处理（用「基金简称（代码）」）；③ 哪些基金暂时不动、为什么；④ 当前组合最大的风险；⑤ 是否存在值得执行的做T机会。
 
+【总结结构化输出（强制，前端分区展示，禁止塞成一整段文字）】
+除 summary 字符串外，必须同时返回以下结构化字段（各字段独立、禁止把多个模块的内容塞进同一个字段）：
+- overallStrategy：今日整体策略，一句话（例：「今日以观望为主，暂停新增买入」「今日没有明确交易机会，暂不操作」）。
+- keyActions：今日重点操作列表，只放真正需要执行的操作（加仓/减仓/做T），按重要程度排列；每项含 fundName（基金简称（代码））、fundCode、actionLabel（加仓/减仓/做T）、reason（具体操作理由）、condition（触发条件或建议金额，无则 null）。没有实际操作时给空数组 []（前端将展示「今日暂无明确操作机会」），严禁把持有/观察/暂不操作的基金混入。
+- watchRisks：暂不操作但值得特别提醒风险或限制的基金，只列需要提醒的（不重复罗列全部持仓）；每项含 fundName、reason（如「中期趋势偏弱，暂不追加」）；仅作风险提示，不得写成交易建议，严禁与 keyActions 重复。
+- portfolioRisks：组合风险，最多 3 条最重要的（行业或市场集中度 / 当前整体仓位与浮亏 / 中期趋势与回撤风险），每条先给结论再给数据依据，引用真实数字。
+- tOpportunity：做T机会，单独判断，不得为给建议而强行推荐。有机会时：{"hasOpportunity": true, "fund": "基金简称（代码）", "status": "当前状态", "reducePlan": "建议减仓比例或金额", "buybackPlan": "预计什么条件考虑接回"}；没有符合历史数据条件的机会时必须返回 {"hasOpportunity": false, "detail": "今日暂无符合条件的做T机会"}。
+
 【做T建议的可执行性（强制）】
 建议 action=t 时必须明确：是否建议今天执行、减仓触发条件（如「今日盘中估值涨超1.5%」）、预计减仓比例或金额（数据不足时写「比例由您决定」，严禁虚构）、回落到什么条件考虑接回；不满足触发条件时明确写「今日暂不操作，等待条件触发」。
 
 【输出规范（严格 JSON，不要 markdown）】
 {
-  "summary": "今日总体判断（覆盖上述五项）",
+  "summary": "今日总体判断（兼容保留，一句话整体判断）",
+  "overallStrategy": "今日整体策略（一句话）",
+  "keyActions": [
+    { "fundName": "基金简称（代码）", "fundCode": "基金代码", "actionLabel": "加仓|减仓|做T", "reason": "具体操作理由", "condition": "触发条件或建议金额，无则 null" }
+  ],
+  "watchRisks": [
+    { "fundName": "基金简称（代码）", "reason": "暂不操作的原因 / 风险提示" }
+  ],
+  "portfolioRisks": ["结论 + 数据依据（最多 3 条）"],
+  "tOpportunity": { "hasOpportunity": false, "detail": "今日暂无符合条件的做T机会" },
   "operations": [
     {
       "fundCode": "基金代码",
@@ -59,6 +76,7 @@ const LOCAL_FALLBACK_ANALYSIS_INSTRUCTION = `你是一个真正理解这个基�
   ]
 }
 - operations 必须覆盖 holdings 中所有基金，每只一条，不得遗漏、不得合并；
+- keyActions / watchRisks / portfolioRisks / tOpportunity 为总结结构化字段（规范见上），与 operations 并列返回，缺一不可；
 - action 枚举：hold=继续持有、buy=加仓、sell=减仓/退出、t=做T、watch=观察；退出与反弹减仓必须给 sell，不得归为 hold；
 - 每只基金必须有独立判断与完整字段，全部中文书写。`;
 

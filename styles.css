@@ -20,3 +20,32 @@ button{min-width:1em}
 .think-step-title.running{color:#1764ff}
 .think-step-time{font-size:11px;color:#86868b;margin-left:auto}
 .think-step-detail{font-size:12px;color:#6e6e73;line-height:1.6;white-space:pre-wrap;word-break:break-word;padding-left:13px}
+
+/* ── 结构化 AI 总结（五模块分区渲染，2026-12-01 可读性优化；总览今日操作建议 + 分析页共用） ── */
+.ai-summary-modules{display:flex;flex-direction:column;gap:18px;margin-top:12px}
+.asm-strategy{background:rgba(22,100,255,.06);border:1px solid rgba(22,100,255,.16);border-radius:12px;padding:14px 18px}
+.asm-eyebrow{display:inline-block;font-size:12px;font-weight:700;color:#1764ff;letter-spacing:.04em;margin-bottom:6px}
+.asm-strategy-text{margin:0;font-size:15px;font-weight:600;color:#1d1d1f;line-height:1.55}
+.asm-section{padding:2px 2px 0}
+.asm-section-title{font-size:13px;font-weight:700;color:#86868b;margin-bottom:10px;letter-spacing:.02em}
+.asm-actions,.asm-watch-list,.asm-risk-list{list-style:none;margin:0;padding:0}
+.asm-action-item{padding:12px 14px;background:#fff;border:1px solid rgba(0,0,0,.07);border-radius:12px;margin-bottom:8px}
+.asm-action-item:last-child{margin-bottom:0}
+.asm-action-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.asm-fund{font-size:14px;font-weight:650;color:#1d1d1f}
+.asm-action-tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;flex-shrink:0}
+.asm-tag-buy{background:rgba(230,44,59,.08);color:#e62c3b}
+.asm-tag-sell{background:rgba(255,149,0,.1);color:#c97700}
+.asm-tag-t{background:rgba(22,100,255,.08);color:#1764ff}
+.asm-action-reason{margin:7px 0 0;font-size:13px;color:#3a3a3c;line-height:1.55}
+.asm-action-cond{margin:6px 0 0;font-size:12px;color:#6e6e73;line-height:1.5}
+.asm-empty{margin:0;font-size:13px;color:#86868b;padding:6px 2px}
+.asm-watch-item{display:flex;flex-direction:column;gap:2px;padding:8px 2px;border-bottom:1px solid rgba(0,0,0,.05)}
+.asm-watch-item:last-child{border-bottom:0}
+.asm-watch-reason{font-size:12.5px;color:#6e6e73;line-height:1.5}
+.asm-risk-item{position:relative;padding:6px 0 6px 16px;font-size:13px;color:#3a3a3c;line-height:1.55}
+.asm-risk-item::before{content:'';position:absolute;left:2px;top:13px;width:6px;height:6px;border-radius:50%;background:#ff9f0a}
+.asm-topp{padding:12px 14px;border-radius:12px;border:1px solid rgba(22,100,255,.16);background:rgba(22,100,255,.04)}
+.asm-topp-fund{margin:0;font-size:14px;font-weight:650;color:#1d1d1f}
+.asm-topp-row{margin:6px 0 0;font-size:12.5px;color:#3a3a3c;line-height:1.5}
+.asm-topp-k{display:inline-block;min-width:64px;color:#86868b;font-size:12px}

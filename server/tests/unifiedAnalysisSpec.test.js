@@ -230,3 +230,115 @@ test('UNIFIED_ANALYSIS_INSTRUCTION：包含数据读取规则 / 交易点 / 输�
   assert.ok(UNIFIED_ANALYSIS_INSTRUCTION.includes('operations 必须覆盖 holdings 中所有基金'), '覆盖全部持仓');
   assert.ok(UNIFIED_ANALYSIS_INSTRUCTION.includes('"fundCode"'), '结构化输出字段');
 });
+
+// ─────────────────────────────────────────────
+// 5) 结构化 summary（2026-12-01 可读性优化）：五模块分区输出 + 归一化透传 + 旧格式回退
+// ─────────────────────────────────────────────
+test('结构化 summary：两个 Prompt 入口均包含五模块结构化字段规范', () => {
+  const prompt = buildAnalysisPrompt({ holdings: MOCK_HOLDINGS });
+  const anchors = [
+    'overallStrategy',
+    'keyActions',
+    'watchRisks',
+    'portfolioRisks',
+    'tOpportunity',
+    '今日暂无明确操作机会',            // keyActions 空数组时的展示文案
+    '今日暂无符合条件的做T机会',        // tOpportunity 无机会时的展示文案
+    '严禁把持有',                      // 持有/观察/暂不操作不得混入 keyActions
+    '不得写成交易建议',                // watchRisks 仅作风险提示
+    '最多 3 条'                        // portfolioRisks 上限
+  ];
+  anchors.forEach(a => {
+    assert.ok(UNIFIED_ANALYSIS_INSTRUCTION.includes(a), `统一指令应包含结构化 summary 锚点: ${a}`);
+    assert.ok(prompt.includes(a), `分析页 Prompt 应包含同一锚点: ${a}`);
+  });
+});
+
+test('normalizeAnalysis：结构化 summary 字段归一化透传（summaryStructured）', () => {
+  const r = normalizeAnalysis({
+    summary: '今日以观望为主',
+    overallStrategy: '今日以观望为主，暂停新增买入。',
+    keyActions: [
+      { fundName: '易方达恒生科技（013309）', fundCode: '013309', actionLabel: '做T', reason: '震荡区间高抛低吸', condition: '今日盘中估值涨超1.5%时减仓' }
+    ],
+    watchRisks: [
+      { fundName: '建信新兴市场（013309）', reason: '中期趋势偏弱，暂不追加' }
+    ],
+    portfolioRisks: ['海外科技占比高，集中度风险（持仓市值 x 元，占组合 y%）', '中期趋势与回撤风险'],
+    tOpportunity: { hasOpportunity: true, fund: '易方达恒生科技（013309）', status: '震荡区间', reducePlan: '减仓 1/3', buybackPlan: '回落 2% 接回' }
+  }, { holdings: MOCK_HOLDINGS });
+
+  const s = r.summaryStructured;
+  assert.ok(s, '新格式返回必须有 summaryStructured');
+  assert.equal(s.overallStrategy, '今日以观望为主，暂停新增买入。');
+  assert.equal(s.keyActions.length, 1);
+  assert.equal(s.keyActions[0].action, 't');
+  assert.equal(s.keyActions[0].actionLabel, '做T');
+  assert.equal(s.keyActions[0].condition, '今日盘中估值涨超1.5%时减仓');
+  assert.equal(s.watchRisks.length, 1);
+  assert.equal(s.watchRisks[0].reason, '中期趋势偏弱，暂不追加');
+  assert.equal(s.portfolioRisks.length, 2);
+  assert.equal(s.tOpportunity.hasOpportunity, true);
+  assert.equal(s.tOpportunity.buybackPlan, '回落 2% 接回');
+  // summary 字符串必须保留（兼容旧消费方）
+  assert.equal(r.summary, '今日以观望为主');
+});
+
+test('normalizeAnalysis：keyActions 缺失时从 operations（buy/sell/t）派生兜底，与操作列表口径一致', () => {
+  const r = normalizeAnalysis({
+    summary: 'x',
+    overallStrategy: '今日有局部做T机会。',
+    operations: [
+      { fundCode: '007339', fundName: '易方达沪深300', action: 'hold', actionReason: '核心宽基不动' },
+      { fundCode: '013309', fundName: '易方达恒生科技', action: 't', actionReason: '震荡做T', sellCondition: '反弹至前高' },
+      { fundCode: '019633', fundName: '国泰半导体', action: 'watch', actionReason: '观察' }
+    ]
+  }, { holdings: MOCK_HOLDINGS });
+
+  const s = r.summaryStructured;
+  assert.ok(s, '有 overallStrategy 即视为新格式');
+  assert.equal(s.keyActions.length, 1, 'hold/watch 不得进入 keyActions');
+  assert.equal(s.keyActions[0].fundCode, '013309');
+  assert.equal(s.keyActions[0].action, 't');
+  assert.equal(s.keyActions[0].condition, '反弹至前高', 'condition 兜底取 sellCondition/buyCondition');
+});
+
+test('normalizeAnalysis：旧格式返回（无结构化字段）→ summaryStructured=null，前端回退整段 summary', () => {
+  const r = normalizeAnalysis({
+    summary: '旧版一整段总结文字',
+    operations: [
+      { fundCode: '007339', action: 'hold', actionReason: '持有' }
+    ]
+  }, { holdings: MOCK_HOLDINGS });
+  assert.equal(r.summaryStructured, null, '无任何结构化字段时必须为 null（不伪造分区数据）');
+});
+
+test('normalizeAnalysis：portfolioRisks 最多 3 条；tOpportunity 无机会/字符串格式归一化', () => {
+  const r = normalizeAnalysis({
+    summary: 'x',
+    overallStrategy: '暂不操作。',
+    portfolioRisks: ['风险1', '风险2', '风险3', '风险4'],
+    tOpportunity: { hasOpportunity: false, detail: '今日暂无符合条件的做T机会' }
+  }, { holdings: MOCK_HOLDINGS });
+  assert.equal(r.summaryStructured.portfolioRisks.length, 3, '超过 3 条截断');
+  assert.equal(r.summaryStructured.tOpportunity.hasOpportunity, false);
+
+  const r2 = normalizeAnalysis({
+    summary: 'x',
+    overallStrategy: '暂不操作。',
+    tOpportunity: '今日暂无符合条件的做T机会'
+  }, { holdings: MOCK_HOLDINGS });
+  assert.equal(r2.summaryStructured.tOpportunity.hasOpportunity, false);
+  assert.equal(r2.summaryStructured.tOpportunity.detail, '今日暂无符合条件的做T机会');
+});
+
+test('mp1 设置页本地回退副本与统一指令保持同步（结构化 summary 段）', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const settingSrc = fs.readFileSync(
+    path.join(__dirname, '../../mp1/pages/setting/setting.js'), 'utf8');
+  ['overallStrategy', 'keyActions', 'watchRisks', 'portfolioRisks', 'tOpportunity',
+   '今日暂无符合条件的做T机会', '严禁把持有', '不得写成交易建议'].forEach(a => {
+    assert.ok(settingSrc.includes(a), `mp1 本地回退副本应包含锚点: ${a}`);
+  });
+});

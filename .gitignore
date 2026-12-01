@@ -29,3 +29,7 @@ cred_audit.js
 .workbuddy/verify-overview.png
 .workbuddy/verify-analysis.png
 .workbuddy/verify-account.png
+
+.playwright-cli/
+probe.yaml
+tabs.yaml
