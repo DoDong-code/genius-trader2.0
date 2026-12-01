@@ -300,16 +300,8 @@
           : String(aiSugg.actionLabel || aiSugg.action).trim();
         adviceReason = String(aiSugg.reason || '').trim() || '由 AI 结合组合配置与当前估值给出的操作建议。';
         aiActionType = String(aiSugg.actionType || '');
-      // 动作分类用否定剥离文本（「暂不补仓」「不建议买入」「暂停申购」等不得误判）
-      const negationFreeText = aiUnanalyzed ? '' : adviceText.replace(/(暂不|不建议|不宜|不适宜|无需|无须|不必|暂停|停止|避免|禁止|勿|慎重考虑|谨慎)[^，。；、\s]{0,6}/g, '');
-        if (aiUnanalyzed) { adviceColor = '#86868b'; adviceBg = 'rgba(134, 134, 139, 0.08)'; }
-        else if (/(加|低吸|买|定投)/.test(negationFreeText)) { adviceColor = '#e62c3b'; adviceBg = 'rgba(230, 44, 59, 0.08)'; }
-        else if (/(减|止盈|卖|赎|退出|清仓)/.test(negationFreeText)) { adviceColor = '#ff9500'; adviceBg = 'rgba(255, 149, 0, 0.08)'; }
-        else { adviceColor = '#1764ff'; adviceBg = 'rgba(22, 100, 255, 0.08)'; }
       } else {
         adviceText = fbFallback.adviceText;
-        adviceColor = fbFallback.adviceColor;
-        adviceBg = fbFallback.adviceBg;
         // P3.18：本地评估理由基于实际数据动态生成（不再统一固定文案）
         adviceReason = buildLocalAdviceReason(f, {
           diffPct,
@@ -322,6 +314,17 @@
 
       const todayRate = Number(f.today || 0) * 100;
       const todayAmount = Number(f.amount || 0) * Number(f.today || 0);
+      // 否定剥离文本（「暂不补仓」「不建议买入」「暂停申购」等不得误判为 buy/sell）。
+      // 修复（2026-12-01）：06fc9f7 曾把 negationFreeText 误声明在 aiSugg 分支块内（const 块级作用域），
+      // 无 AI 建议缓存的基金走下方分类链时 ReferenceError → buildDecisionReport 抛错 →
+      // 切换账户后总览建议模块消失、AI 分析页无法打开。
+      const negationFreeText = aiUnanalyzed ? '' : String(adviceText || '').replace(/(暂不|不建议|不宜|不适宜|无需|无须|不必|暂停|停止|避免|禁止|勿|慎重考虑|谨慎)[^，。；、\s]{0,6}/g, '');
+      // 建议颜色统一按剥离后的文本判断（与 actionType 分类同源，fbFallback 自带颜色不再直接使用）
+      if (aiUnanalyzed) { adviceColor = '#86868b'; adviceBg = 'rgba(134, 134, 139, 0.08)'; }
+      else if (/(加|低吸|买|定投)/.test(negationFreeText)) { adviceColor = '#e62c3b'; adviceBg = 'rgba(230, 44, 59, 0.08)'; }
+      else if (/(减|止盈|卖|赎|退出|清仓)/.test(negationFreeText)) { adviceColor = '#ff9500'; adviceBg = 'rgba(255, 149, 0, 0.08)'; }
+      else { adviceColor = '#1764ff'; adviceBg = 'rgba(22, 100, 255, 0.08)'; }
+
       // 分类：优先 AI 标准枚举 actionType；做T 不得归为持有；退出/清仓归为 sell；
       // 否定表达（「暂不补仓」「不建议买入」「暂停申购」等）剥离后不得误判为加仓
       let actionType;
