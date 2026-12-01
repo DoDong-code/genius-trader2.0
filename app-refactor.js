@@ -2982,7 +2982,17 @@
       const clearedFunds = [];
       confirmed.forEach(t => {
         const oldAmt = t.fund.amount;
+        const delta = Number((t.newAmount - oldAmt).toFixed(2));
         t.fund.amount = t.newAmount;
+        // 主动调仓生成买卖点（2026-12-01）：变多=买入、变少=卖出，口径与第三方同步推导一致
+        if (Math.abs(delta) >= 0.01) {
+          if (!Array.isArray(t.fund.transactions)) t.fund.transactions = [];
+          t.fund.transactions.unshift({
+            type: delta > 0 ? 'buy' : 'sell',
+            amount: Math.abs(delta),
+            date: new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
+          });
+        }
         actionMsg += `\n- 【${t.actionLabel}】已将【${t.fund.name}】持仓金额由 ${Number(oldAmt).toLocaleString()} 调整为 ${t.newAmount.toLocaleString()}。`;
         if (t.newAmount === 0) clearedFunds.push(t.fund);
       });

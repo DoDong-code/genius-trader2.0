@@ -1075,6 +1075,19 @@
           fee,
           date: transactionDateLabel(timeInput.value)
         });
+      } else if (mode === 'edit') {
+        // 「修改」模式补交易点（2026-12-01）：直接改持有金额 = 一次性买卖，
+        // 口径与调仓指令/第三方同步推导一致（变多=买入、变少=卖出）
+        const editDelta = Number((nextAmount - amount).toFixed(2));
+        if (Math.abs(editDelta) >= 0.01) {
+          fund.transactions = Array.isArray(fund.transactions) ? fund.transactions : [];
+          fund.transactions.unshift({
+            type: editDelta > 0 ? 'buy' : 'sell',
+            amount: Math.abs(editDelta),
+            fee: 0,
+            date: transactionDateLabel(timeInput.value)
+          });
+        }
       }
 
       normalizeHolding(fund, nextAmount, nextProfit);

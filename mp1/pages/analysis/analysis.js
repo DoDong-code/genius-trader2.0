@@ -521,6 +521,15 @@ Page({
     if (!a || !userQuery || !a.funds || !a.funds.length) return { acted: false, actionMsg: '' };
     let acted = false;
     let actionMsg = '';
+    // 主动调仓生成买卖点（2026-12-01）：变多=买入、变少=卖出，口径与第三方同步推导一致
+    const pushTxn = (f, type, amount) => {
+      if (!Array.isArray(f.transactions)) f.transactions = [];
+      f.transactions.unshift({
+        type,
+        amount: Math.round(Math.abs(amount) * 100) / 100,
+        date: app.globalData.shanghaiToday || ''
+      });
+    };
     a.funds.forEach(f => {
       const matchedByName = this.matchesFundQuery(f, userQuery);
       const matchedByCode = f.code && userQuery.includes(String(f.code));
@@ -528,11 +537,13 @@ Page({
       if (/(减仓一半|卖出一半|减半|减持一半|减仓50%|减持50%|卖出50%)/.test(userQuery)) {
         const oldAmt = f.amount;
         f.amount = Number((f.amount * 0.5).toFixed(2));
+        pushTxn(f, 'sell', oldAmt - f.amount);
         acted = true;
         actionMsg += `\n- 【减仓一半】已将【${f.name}】持仓金额由 ${oldAmt.toLocaleString()} 调整为 ${f.amount.toLocaleString()}。`;
       } else if (/(清仓|全部卖出|卖出全部|减仓100%|全部减掉)/.test(userQuery)) {
         const oldAmt = f.amount;
         f.amount = 0;
+        pushTxn(f, 'sell', oldAmt);
         acted = true;
         actionMsg += `\n- 【清仓退出】已将【${f.name}】（原金额 ${oldAmt.toLocaleString()}）清空（设为 0）。`;
       } else if (/(减仓|减持|卖出|减仓占比|减仓比例)(\d+)%/.test(userQuery)) {
@@ -542,6 +553,7 @@ Page({
           const oldAmt = f.amount;
           const ratio = (100 - pct) / 100;
           f.amount = Number((f.amount * ratio).toFixed(2));
+          pushTxn(f, 'sell', oldAmt - f.amount);
           acted = true;
           actionMsg += `\n- 【减仓 ${pct}%】已将【${f.name}】持仓金额由 ${oldAmt.toLocaleString()} 减少至 ${f.amount.toLocaleString()}。`;
         }
@@ -552,6 +564,7 @@ Page({
           const oldAmt = f.amount;
           const ratio = (100 + pct) / 100;
           f.amount = Number((f.amount * ratio).toFixed(2));
+          pushTxn(f, 'buy', f.amount - oldAmt);
           acted = true;
           actionMsg += `\n- 【加仓 ${pct}%】已将【${f.name}】持仓金额由 ${oldAmt.toLocaleString()} 增加至 ${f.amount.toLocaleString()}。`;
         }
@@ -562,6 +575,7 @@ Page({
         if (val > 0) {
           const oldAmt = f.amount;
           f.amount = Math.max(0, Number((f.amount - val).toFixed(2)));
+          pushTxn(f, 'sell', oldAmt - f.amount);
           acted = true;
           actionMsg += `\n- 【减仓 ${val.toLocaleString()}】已将【${f.name}】持仓金额由 ${oldAmt.toLocaleString()} 减少至 ${f.amount.toLocaleString()}。`;
         }
@@ -572,6 +586,7 @@ Page({
         if (val > 0) {
           const oldAmt = f.amount;
           f.amount = Number((f.amount + val).toFixed(2));
+          pushTxn(f, 'buy', f.amount - oldAmt);
           acted = true;
           actionMsg += `\n- 【加仓 ${val.toLocaleString()}】已将【${f.name}】持仓金额由 ${oldAmt.toLocaleString()} 增加至 ${f.amount.toLocaleString()}。`;
         }

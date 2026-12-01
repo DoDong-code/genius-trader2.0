@@ -175,7 +175,12 @@
         today: 0,
         hold: holdingRate,
         holdings: [],
-        transactions: []
+        // 首笔买入点（2026-12-01）：金额=成本（持有金额-持有收益），与第三方同步口径一致
+        transactions: [{
+          type: 'buy',
+          amount: Math.max(0, Math.round((amount - holdingProfit) * 100) / 100),
+          date: new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
+        }]
       });
       window.savePortfolioState?.();
       close();

@@ -1135,6 +1135,21 @@ Component({
         fund.transactions.unshift({ type: mode === 'add' ? 'buy' : 'sell', amount: tradeAmount, fee, date });
       }
 
+      // 「修改」模式补交易点（2026-12-01）：直接改持有金额 = 一次性买卖，
+      // 口径与调仓指令/第三方同步推导一致（变多=买入、变少=卖出）
+      if (mode === 'edit') {
+        const editDelta = Number((nextAmount - (Number(fund.amount) || 0)).toFixed(2));
+        if (Math.abs(editDelta) >= 0.01) {
+          fund.transactions = fund.transactions || [];
+          fund.transactions.unshift({
+            type: editDelta > 0 ? 'buy' : 'sell',
+            amount: Math.abs(editDelta),
+            fee: 0,
+            date: this.data.newTxDate || app.globalData.shanghaiToday || ''
+          });
+        }
+      }
+
       // 写入并持久化
       fund.amount = nextAmount;
       fund.holdingProfit = nextProfit;
