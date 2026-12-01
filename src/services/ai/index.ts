@@ -1,5 +1,8 @@
 import { AIConfig, PortfolioData, AnalysisResponse } from './openai';
-import { buildAnalysisPrompt, normalizeAnalysis, buildCompactDataBlocks, toCompactRows } from './analysisPrompt';
+import {
+  buildAnalysisPrompt, normalizeAnalysis, buildCompactDataBlocks, toCompactRows,
+  UNIFIED_ANALYSIS_INSTRUCTION, ACTION_VERBS, ACTION_LABELS, normalizeAction
+} from './analysisPrompt';
 import * as openai from './openai';
 import * as deepseek from './deepseek';
 import * as kimi from './kimi';
@@ -9,6 +12,8 @@ import * as claude from './claude';
 export { AIConfig, PortfolioData, AnalysisResponse };
 // AI 输入适配层导出（紧凑 columns+rows 转换与 prompt 构造，供服务端/测试复用）
 export { buildAnalysisPrompt, normalizeAnalysis, buildCompactDataBlocks, toCompactRows };
+// 统一分析规范（设置页授权导出 JSON 复用同一套纪律；动作枚举与归一化工具）
+export { UNIFIED_ANALYSIS_INSTRUCTION, ACTION_VERBS, ACTION_LABELS, normalizeAction };
 
 export async function chat(message: string, config: AIConfig): Promise<string> {
   const provider = (config.provider || 'OpenAI').toLowerCase();

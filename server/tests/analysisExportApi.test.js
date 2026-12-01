@@ -87,6 +87,14 @@ test('analysis-export：overlapDetail 进入输出 + 增强字段透传 + null �
   assert.deepEqual(exp.portfolioSummary, { coreIndex: '007339', maxAmount: 20000 });
   assert.deepEqual(exp.dataWarnings, ['007339 基金B: 测试警告']);
 
+  // 统一 AI 分析指令（2026-12-01）：随授权 JSON 输出，与分析页 /api/ai/analyze 同一规范；
+  // 使复制内容可直接交给第三方 AI。仅新增字段，向后兼容旧消费方。
+  assert.ok(typeof exp.analysisInstruction === 'string' && exp.analysisInstruction.length > 200,
+    'analysisInstruction 必须为非空指令文本');
+  assert.ok(exp.analysisInstruction.includes('hold|buy|sell|t|watch'), '指令必须声明统一动作枚举');
+  assert.ok(exp.analysisInstruction.includes('transactions'), '指令必须声明交易点消费');
+
+
   const [h0, h1] = exp.holdings;
   // 新增字段：序列化层补齐（overlapDetail 为本次修复的关键断言；
   // topHoldings 由端点自行用 getFundHoldings 格式化为「名称(权重%)」）
@@ -99,6 +107,10 @@ test('analysis-export：overlapDetail 进入输出 + 增强字段透传 + null �
   assert.equal(h0.benchmark.relativeReturn6m, 0.05);
   assert.equal(h0.benchmark.relativeReturn1y, 0.09);
   assert.equal(h0.allocation.overlapWarning, true);
+
+  // transactions 交易点透传（2026-12-01）：数据齐全基金为数组；数据不足基金为 []（无记录）
+  assert.ok(Array.isArray(h0.transactions), 'holdings[].transactions 必须为数组');
+  assert.deepEqual(h1.transactions, []);
 
   // 数据不足基金：null 如实（禁止 0 冒充）；topHoldings 空数据为端点既有契约（空串，非本轮引入）
   assert.equal(h1.overlapDetail, null);

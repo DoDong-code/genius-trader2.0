@@ -288,12 +288,21 @@
       }
 
       let adviceText, adviceColor, adviceBg, adviceReason;
+      let aiUnanalyzed = false;
+      let aiActionType = '';
       const fbFallback = buildAdviceText(diffPct, parsedRules);
       if (aiSugg && String(aiSugg.action || '').trim()) {
-        adviceText = String(aiSugg.action).trim();
+        aiUnanalyzed = Boolean(aiSugg.unanalyzed) || String(aiSugg.action) === 'unanalyzed';
+        // 统一分析规范（2026-12-01）：action=标准枚举，actionLabel=中文展示；
+        // 旧缓存（中文词表）直接展示原文。
+        adviceText = aiUnanalyzed
+          ? '未完成分析'
+          : String(aiSugg.actionLabel || aiSugg.action).trim();
         adviceReason = String(aiSugg.reason || '').trim() || '由 AI 结合组合配置与当前估值给出的操作建议。';
-        if (/(加|低吸|买|定投)/.test(adviceText)) { adviceColor = '#e62c3b'; adviceBg = 'rgba(230, 44, 59, 0.08)'; }
-        else if (/(减|止盈|卖|赎)/.test(adviceText)) { adviceColor = '#ff9500'; adviceBg = 'rgba(255, 149, 0, 0.08)'; }
+        aiActionType = String(aiSugg.actionType || '');
+        if (aiUnanalyzed) { adviceColor = '#86868b'; adviceBg = 'rgba(134, 134, 139, 0.08)'; }
+        else if (/(加|低吸|买|定投)/.test(adviceText)) { adviceColor = '#e62c3b'; adviceBg = 'rgba(230, 44, 59, 0.08)'; }
+        else if (/(减|止盈|卖|赎|退出|清仓)/.test(adviceText)) { adviceColor = '#ff9500'; adviceBg = 'rgba(255, 149, 0, 0.08)'; }
         else { adviceColor = '#1764ff'; adviceBg = 'rgba(22, 100, 255, 0.08)'; }
       } else {
         adviceText = fbFallback.adviceText;
@@ -311,9 +320,21 @@
 
       const todayRate = Number(f.today || 0) * 100;
       const todayAmount = Number(f.amount || 0) * Number(f.today || 0);
-      let actionType = 'hold';
-      if (/(加|低吸|买|定投)/.test(adviceText)) actionType = 'buy';
-      else if (/(减|止盈|卖|赎)/.test(adviceText)) actionType = 'sell';
+      // 分类：优先 AI 标准枚举 actionType；做T 不得归为持有；退出/清仓归为 sell
+      let actionType;
+      if (aiActionType) {
+        actionType = aiUnanalyzed ? 'unanalyzed' : aiActionType;
+      } else if (/做T/i.test(adviceText)) {
+        actionType = 't';
+      } else if (/(加|低吸|买|定投)/.test(adviceText)) {
+        actionType = 'buy';
+      } else if (/(减|止盈|卖|赎|退出|清仓)/.test(adviceText)) {
+        actionType = 'sell';
+      } else if (/(观望|观察)/.test(adviceText)) {
+        actionType = 'watch';
+      } else {
+        actionType = 'hold';
+      }
 
       return {
         code: f.code,

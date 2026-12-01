@@ -45,6 +45,18 @@ function loadAiBundle() {
   }
 }
 
+// 统一 AI 分析指令（唯一规范来源 = src/services/ai/analysisPrompt.ts UNIFIED_ANALYSIS_INSTRUCTION）：
+// 随 analysis-export 授权 JSON 一并输出，使第三方 AI 与分析页共用同一套分析纪律。
+// bundle 缺失时返回 ''（导出功能不因指令缺失而失败，向后兼容旧消费方）。
+function loadUnifiedAnalysisInstruction() {
+  try {
+    const ai = loadAiBundle();
+    return (ai && ai.UNIFIED_ANALYSIS_INSTRUCTION) || '';
+  } catch (e) {
+    return '';
+  }
+}
+
 // ---------------------------------------------------------------------------
 // AI 聊天上下文：按需注入（最小实现，非意图识别系统）
 // 规则：基础上下文只含账户必要信息；仅在问题明显涉及历史/持仓结构时，才从现有
@@ -496,6 +508,9 @@ async function handleFundApi(request, response, url) {
         }
         return {
           generatedAt: new Date().toISOString(),
+          // 统一 AI 分析指令（与分析页 /api/ai/analyze 同一规范）：复制 JSON 后可直接
+          // 交给任意第三方 AI，按同一套纪律输出结构化结论；仅新增字段，向后兼容。
+          analysisInstruction: loadUnifiedAnalysisInstruction(),
           account: {
             name: portfolio.account.name,
             type: (rawAccount && rawAccount.accountType) || portfolio.account.type || 'manual',
@@ -691,7 +706,13 @@ async function handleFundApi(request, response, url) {
                 if (_byCode[_code]) return _byCode[_code];
                 const _byNameHit = _matchByName(h.name);
                 if (_byNameHit) return _byNameHit; // 命中 AI 原始建议（保留 action/reason），不被兜底覆盖
-                return { fund: (h && h.name) || '', code: (h && h.code) || '', action: '持有', reason: '基于组合整体配置与投资纪律，建议维持当前持仓并继续观察。', targetPct: null };
+                // AI 漏返回该基金：明确标记「未完成分析」，绝不自动伪造持有结论
+                return {
+                  fund: (h && h.name) || '', code: (h && h.code) || '',
+                  action: 'unanalyzed', actionType: 'unanalyzed', actionLabel: '未完成分析',
+                  reason: 'AI 未返回该基金的分析结果，本次不生成操作建议，不得视为持有结论。',
+                  unanalyzed: true, targetPct: null
+                };
               });
             }
           } catch (_e) {}

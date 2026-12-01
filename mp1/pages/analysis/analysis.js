@@ -33,7 +33,10 @@ Page({
 
     // 思考过程（深度思考样式，可展开折叠）
     thinkingSteps: [],
-    thinkingExpanded: false
+    thinkingExpanded: false,
+
+    // 当前展开详情的持仓（默认收起：只展示简要判断，点击展开历史依据/操作条件/风险）
+    expandedCode: ''
   },
 
   onLoad() {
@@ -285,6 +288,35 @@ Page({
     return { matched, rules };
   },
 
+  // 统一动作分类（与 AI 标准枚举 hold/buy/sell/t/watch 对齐，2026-12-01 统一分析规范）：
+  // 优先使用 AI 归一化输出的 actionType；旧缓存（中文词表）走文本正则兜底。
+  // 修复：做T 不得归为持有；退出/反弹减仓/清仓 必须归为 sell；观察/观望 归为 watch。
+  classifyActionText(text) {
+    const s = String(text || '');
+    if (/做T/i.test(s)) return 't';
+    if (/(加|低吸|买|定投)/.test(s)) return 'buy';
+    if (/(减|止盈|卖|赎|退出|清仓)/.test(s)) return 'sell';
+    if (/(观望|观察)/.test(s)) return 'watch';
+    return 'hold';
+  },
+
+  // 动作枚举 → 展示配色（涨红跌绿做T橙，未完成分析灰）
+  actionStyleOf(actionType) {
+    switch (actionType) {
+      case 'buy': return { color: '#e62c3b', bg: 'rgba(230, 44, 59, 0.08)' };
+      case 'sell':
+      case 't': return { color: '#ff9500', bg: 'rgba(255, 149, 0, 0.08)' };
+      case 'unanalyzed': return { color: '#86868b', bg: 'rgba(134, 134, 139, 0.08)' };
+      default: return { color: '#1764ff', bg: 'rgba(22, 100, 255, 0.08)' };
+    }
+  },
+
+  // 趋势枚举 → 中文（unknown=数据不足，如实标注）
+  trendLabelOf(trend) {
+    const map = { up: '上升趋势', sideways: '横盘震荡', down: '下降趋势', unknown: '数据不足' };
+    return map[trend] || '';
+  },
+
   buildDecisionReport(a) {
     const funds = this.effectiveFundsOf(a);
     const strategyList = a.strategy || [];
@@ -367,12 +399,29 @@ Page({
       }
 
       let adviceText, adviceColor, adviceBg, adviceReason;
+      let actionType;
+      // 结构化分析字段（统一分析规范：历史依据 / 买入条件 / 卖出条件 / 风险）
+      let evidence = '', buyCondition = '', sellCondition = '', risk = '', trendMark = '';
+      let aiUnanalyzed = false;
       if (aiSugg) {
-        adviceText = aiSugg.action;
-        adviceReason = aiSugg.reason;
-        if (/(加|低吸|买|定投)/.test(adviceText)) { adviceColor = '#e62c3b'; adviceBg = 'rgba(230, 44, 59, 0.08)'; }
-        else if (/(减|止盈|卖|赎)/.test(adviceText)) { adviceColor = '#ff9500'; adviceBg = 'rgba(255, 149, 0, 0.08)'; }
-        else { adviceColor = '#1764ff'; adviceBg = 'rgba(22, 100, 255, 0.08)'; }
+        aiUnanalyzed = Boolean(aiSugg.unanalyzed) || String(aiSugg.action || '') === 'unanalyzed';
+        // 优先标准枚举 actionType（normalizeAnalysis 归一化输出），旧缓存走中文正则兜底
+        actionType = aiUnanalyzed
+          ? 'unanalyzed'
+          : (aiSugg.actionType || this.classifyActionText(aiSugg.actionLabel || aiSugg.action));
+        adviceText = aiUnanalyzed
+          ? '未完成分析'
+          : String(aiSugg.actionLabel || aiSugg.action || '').trim();
+        adviceReason = String(aiSugg.reason || '').trim()
+          || (aiUnanalyzed ? 'AI 未返回该基金的分析结果。' : '由 AI 结合组合配置与当前估值给出的操作建议。');
+        evidence = String(aiSugg.evidence || '');
+        buyCondition = String(aiSugg.buyCondition || '');
+        sellCondition = String(aiSugg.sellCondition || '');
+        risk = String(aiSugg.risk || '');
+        trendMark = this.trendLabelOf(aiSugg.trend);
+        const style = this.actionStyleOf(actionType);
+        adviceColor = style.color;
+        adviceBg = style.bg;
       } else {
         const fb = this.buildAdviceText(diffPct, parsedRules);
         adviceText = fb.adviceText;
@@ -386,13 +435,11 @@ Page({
           adviceText,
           cat
         });
+        actionType = this.classifyActionText(adviceText);
       }
 
       const todayRate = Number(f.today || 0) * 100;
       const todayAmount = Number(f.amount || 0) * Number(f.today || 0);
-      let actionType = 'hold';
-      if (/(加|低吸|买|定投)/.test(adviceText)) actionType = 'buy';
-      else if (/(减|止盈|卖|赎)/.test(adviceText)) actionType = 'sell';
 
       return {
         code: f.code,
@@ -409,9 +456,23 @@ Page({
         adviceColor,
         adviceBg,
         adviceReason,
-        actionType
+        actionType,
+        aiUnanalyzed,
+        trendMark,
+        evidence,
+        buyCondition,
+        sellCondition,
+        risk,
+        hasDetail: Boolean(trendMark || evidence || buyCondition || sellCondition || risk || aiUnanalyzed)
       };
     });
+
+    // 展示顺序：需操作（buy/sell/t）在前，watch/hold 次之，未完成分析最后；
+    // 全部持仓都在列表中展示（不得过滤掉 hold / watch / 未完成分析）。
+    const ACTION_ORDER = { buy: 0, sell: 0, t: 0, watch: 1, hold: 1, unanalyzed: 2 };
+    const displayRows = rows.slice().sort((x, y) =>
+      (ACTION_ORDER[x.actionType] !== undefined ? ACTION_ORDER[x.actionType] : 1)
+      - (ACTION_ORDER[y.actionType] !== undefined ? ACTION_ORDER[y.actionType] : 1));
 
     return {
       funds,
@@ -429,10 +490,17 @@ Page({
       hasAi: Boolean(aiResult),
       summary: aiResult && aiResult.summary ? aiResult.summary : null,
       rows,
-      // 仅含今日需要操作的基金（actionType 为 hold 表示持有/观望/不操作，过滤掉）
-      actionRows: rows.filter(r => r.actionType !== 'hold'),
+      displayRows,
+      // 仍保留可操作清单（供后续交互使用）；展示层不再过滤 hold / watch
+      actionRows: rows.filter(r => r.actionType === 'buy' || r.actionType === 'sell' || r.actionType === 't'),
       aiResult
     };
+  },
+
+  // 展开 / 收起单只持仓的分析详情（历史依据、操作条件、风险）
+  onToggleAdviceDetail(e) {
+    const code = String((e && e.currentTarget && e.currentTarget.dataset.code) || '');
+    this.setData({ expandedCode: this.data.expandedCode === code ? '' : code });
   },
 
   // ─────────────────────────────────────────────

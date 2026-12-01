@@ -31,7 +31,21 @@ export interface AnalysisResponse {
     action: string;
     reason: string;
     targetPct?: number | null;
+    /** 统一动作枚举（hold/buy/sell/t/watch/unanalyzed）与中文展示标签 */
+    actionType?: string;
+    actionLabel?: string;
+    /** 结构化分析字段（统一分析规范，2026-12-01） */
+    trend?: string;
+    evidence?: string;
+    buyCondition?: string;
+    sellCondition?: string;
+    risk?: string;
+    /** AI 漏返回该基金时 true（未完成分析，不得视为持有结论） */
+    unanalyzed?: boolean;
   }>;
+  /** AI 漏返回分析的持仓代码列表；incomplete=true 表示本次结果不完整 */
+  unanalyzedCodes?: string[];
+  incomplete?: boolean;
 }
 
 export async function chat(message: string, config: AIConfig): Promise<string> {

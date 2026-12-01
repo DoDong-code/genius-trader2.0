@@ -102,9 +102,12 @@
       <text class="block-title">持仓分析</text>
     </view>
 
-    <view class="fund-advice-list" wx:if="{{report && report.actionRows.length > 0}}">
-      <block wx:for="{{report.actionRows}}" wx:key="code">
-        <view class="fund-advice-item">
+    <!-- 每只持仓都必须展示分析结果（含 hold / watch / 未完成分析，不得过滤）；
+         默认展示简要判断，点击展开历史依据、操作条件与风险 -->
+    <view class="fund-advice-list" wx:if="{{report && report.displayRows.length > 0}}">
+      <block wx:for="{{report.displayRows}}" wx:key="code">
+        <view class="fund-advice-item {{item.aiUnanalyzed ? 'advice-unanalyzed-item' : ''}}"
+              bindtap="onToggleAdviceDetail" data-code="{{item.code}}">
           <view class="advice-card-header">
             <view class="fund-meta-left">
               <text class="fund-name">{{item.name}}</text>
@@ -113,7 +116,7 @@
                 <text class="category-tag">{{item.cat}}</text>
               </view>
             </view>
-            
+
             <!-- Advice Action Tag with Dynamic Color styling -->
             <view class="action-tag" style="background-color: {{item.adviceBg}}; color: {{item.adviceColor}};">
               {{item.adviceText}}
@@ -139,18 +142,46 @@
             </view>
           </view>
 
-          <!-- Reason bubble explanation -->
+          <!-- Reason bubble explanation（简要判断，默认可见） -->
           <view class="advice-reason-bubble">
-            <text class="reason-bubble-title">操作建议理由：</text>
+            <text class="reason-bubble-title">{{item.aiUnanalyzed ? '分析状态：' : '操作建议理由：'}}</text>
             <text class="reason-bubble-desc">{{item.adviceReason}}</text>
           </view>
+
+          <!-- 展开详情：历史依据 / 操作条件 / 风险（仅 AI 分析结果携带） -->
+          <view class="advice-detail" wx:if="{{expandedCode === item.code && item.hasDetail}}">
+            <view class="advice-detail-row" wx:if="{{item.trendMark}}">
+              <text class="advice-detail-label">趋势判断</text>
+              <text class="advice-detail-text">{{item.trendMark}}</text>
+            </view>
+            <view class="advice-detail-row" wx:if="{{item.evidence}}">
+              <text class="advice-detail-label">历史依据</text>
+              <text class="advice-detail-text">{{item.evidence}}</text>
+            </view>
+            <view class="advice-detail-row" wx:if="{{item.buyCondition}}">
+              <text class="advice-detail-label">买入条件</text>
+              <text class="advice-detail-text">{{item.buyCondition}}</text>
+            </view>
+            <view class="advice-detail-row" wx:if="{{item.sellCondition}}">
+              <text class="advice-detail-label">卖出条件</text>
+              <text class="advice-detail-text">{{item.sellCondition}}</text>
+            </view>
+            <view class="advice-detail-row" wx:if="{{item.risk}}">
+              <text class="advice-detail-label">风险提示</text>
+              <text class="advice-detail-text">{{item.risk}}</text>
+            </view>
+            <view class="advice-detail-warn" wx:if="{{item.aiUnanalyzed}}">
+              ⚠️ AI 未返回该基金的分析结果，以上不构成持有结论，请重新诊断或自行判断。
+            </view>
+          </view>
+          <text class="advice-expand-hint" wx:if="{{item.hasDetail}}">{{expandedCode === item.code ? '收起 ▾' : '展开依据与条件 ▸'}}</text>
         </view>
       </block>
     </view>
 
     <view class="empty-container" wx:elif="{{report && report.rows.length > 0}}">
       <view class="empty-icon">✅</view>
-      <text class="empty-text">今日无需要操作的基金，其余基金均为持有 / 观望</text>
+      <text class="empty-text">今日暂无可展示的分析结果</text>
     </view>
     <view class="empty-container" wx:else>
       <view class="empty-icon">📈</view>

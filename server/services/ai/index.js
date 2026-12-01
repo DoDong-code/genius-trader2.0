@@ -27,10 +27,13 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // src/services/ai/analysisPrompt.ts
 var analysisPrompt_exports = {};
 __export(analysisPrompt_exports, {
+  ACTION_LABELS: () => ACTION_LABELS,
   ACTION_VERBS: () => ACTION_VERBS,
+  UNIFIED_ANALYSIS_INSTRUCTION: () => UNIFIED_ANALYSIS_INSTRUCTION,
   analyzeWithPrompt: () => analyzeWithPrompt,
   buildAnalysisPrompt: () => buildAnalysisPrompt,
   buildCompactDataBlocks: () => buildCompactDataBlocks,
+  normalizeAction: () => normalizeAction,
   normalizeAnalysis: () => normalizeAnalysis,
   toCompactRows: () => toCompactRows
 });
@@ -109,6 +112,18 @@ function buildCompactDataBlocks(holdings) {
 function compactBlockText(title, table, extraNote) {
   return `【${title}】
 ${extraNote ? extraNote + "\n" : ""}${JSON.stringify(table)}`;
+}
+function normalizeAction(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "watch";
+  const lower = s.toLowerCase();
+  if (ACTION_LABELS[lower]) return lower;
+  if (/做t/i.test(s)) return "t";
+  if (/加仓|补仓|低吸|定投|买入|申购/.test(s) || /buy/i.test(s)) return "buy";
+  if (/减仓|止盈|卖出|赎回|清仓|退出|止损/.test(s) || /sell/i.test(s)) return "sell";
+  if (/观察|观望/.test(s)) return "watch";
+  if (/持有|暂不/.test(s) || /hold/i.test(s)) return "hold";
+  return "watch";
 }
 function fmtMoney(v) {
   if (v === null || v === void 0 || !Number.isFinite(Number(v))) return "未提供";
@@ -225,7 +240,7 @@ ${combination}
    - 当前仓位是否合理？
    - 今天是否适合卖？
    注意：长期应退出 ≠ 今天大跌必须割肉；长期值得持有 ≠ 当前仓位过高时不能减仓。
-2. 严禁机械化规则：今天涨→卖、今天跌→减、盈利→止盈、亏损→止损、跌多→补、涨多→卖，一律禁止。必须综合【量化表现（趋势/回撤/波动率）、基准相对表现、基金角色与上限、当前仓位、持仓成本、历史调仓、基金间重合度、用户策略、回本目标、当前市场环境】再给操作。
+2. 严禁机械化规则：今天涨→卖、今天跌→减、盈利→止盈、亏损→止损、跌多→补、涨多→卖，一律禁止。必须综合【量化表现（趋势/回撤/波动率）、基准相对表现、基金角色与上限、当前仓位、持仓成本、历史调仓与交易记录（transactions/recentTrades，含最近加仓/减仓方向与金额）、基金间重合度、用户策略、回本目标、当前市场环境】再给操作。
 3. 禁止仅凭以下单一信息给出买卖建议：当日涨跌幅、单只基金浮亏比例、个别股票重合、连续下跌天数、缺少日期的历史净值、不完整或未经验证的新闻。
 4. 必须区分以下情形，给出不同结论：
    ① 基金短期回调，但中期趋势尚未破坏（如近3月收益为正、未跌破趋势）→ 不因短期波动减仓；
@@ -241,17 +256,26 @@ ${combination}
 9. 尊重账户自身策略，不得仅因某类占比高就机械建议增配债券/稳健资产；须结合整个组合与用户实际策略判断。
 10. 评估理由中的数字必须直接引用上方数据，严禁编造未提供的数字；某项数据「未提供」时不得假装它存在。
 
-【输出要求（极简，务必短，减少生成耗时）】
-- summary：今日总体判断，最多 3 句话，只说最重要的事，不要展开。
-- operations：必须覆盖上方所有持仓基金，每只一条。action 必须从固定词表选取：${ACTION_VERBS.join(" / ")}。
-- reason：限 1 句、≤ 15 个汉字的极短说明（例如“仓位过重，逢高减”“长期逻辑弱，择机退”），严禁写成多句长文。
-- 用基金真实 code 回填 fundCode。
+【输出要求（结构化 JSON）】
+- summary：今日总体判断——市场与组合状态、最重要的 1~2 个操作方向、当前最大的风险。不限制句数，但必须言之有物，禁止空话套话。
+- operations：必须覆盖上方所有持仓基金，每只一条，不得遗漏、不得合并。每条包含以下字段：
+  - fundCode：基金真实 code；
+  - trend：趋势判断 up / sideways / down / unknown（unknown=历史数据不足，必须如实标注，不得编造趋势）；
+  - evidence：判断依据（必须引用上方真实数据：收益率/回撤/波动率/基准超额/成本/仓位占比/角色上限/recentTrades 加减仓记录；可多句，不限字数）；
+  - action：动作枚举，只能取 hold / buy / sell / t / watch 之一（hold=继续持有、buy=加仓、sell=减仓/退出、t=做T、watch=观察）；
+  - actionReason：操作理由（说明为什么是这个动作而不是其他动作，不限字数）；
+  - buyCondition：可执行的买入条件（如「跌破X」或「回落至Y%」）；不适用填 null；
+  - sellCondition：可执行的卖出条件（如「反弹至X」或「跌破前低」）；不适用填 null；
+  - risk：主要风险提示（1~2 条）。
+- 必须消费数据表中的 recentTrades 列：识别每只基金最近加仓/减仓的时间、方向与金额并纳入判断（recentTrades=— 时说明无交易记录，如实说明，严禁编造交易信号）。
+- 数据不足的基金必须在 evidence 中明确标注「历史数据不足」，禁止编造历史依据；不允许只根据当天估值或重仓股涨跌决定操作。
+- 每只基金必须有独立判断；退出、反弹减仓必须给 sell，做T 给 t，不得归为持有。
 
 请严格按照以下 JSON 返回（纯 JSON，不要 markdown、不要 \`\`\`json\`\`\` 块、不要多余文字）：
 {
-  "summary": "今日总体操作判断（3句以内）",
+  "summary": "今日总体判断",
   "operations": [
-    { "fundCode": "基金代码", "action": "动作(固定词表)", "reason": "≤15字极短说明" }
+    { "fundCode": "基金代码", "trend": "up|sideways|down|unknown", "evidence": "判断依据", "action": "hold|buy|sell|t|watch", "actionReason": "操作理由", "buyCondition": null, "sellCondition": null, "risk": "主要风险" }
   ]
 }
 （兼容字段 healthScore / riskScore / rebalanceSuggestion 一律返回 null，不要生成，也不参与任何操作建议。）
@@ -265,16 +289,50 @@ function normalizeAnalysis(raw, data) {
     if (h && h.code) byCode[String(h.code)] = h;
   });
   const ops = Array.isArray(raw && raw.operations) ? raw.operations : [];
-  const suggestions = ops.filter((o) => o && (o.fundCode || o.code)).map((o) => {
+  const suggestions = [];
+  const seenCodes = /* @__PURE__ */ new Set();
+  ops.forEach((o) => {
+    if (!o || !o.fundCode && !o.code) return;
     const code = String(o.fundCode || o.code || "");
     const h = byCode[code] || {};
-    return {
+    const action = normalizeAction(o.action);
+    seenCodes.add(code);
+    suggestions.push({
       fund: o.fund || h.name || code,
       code,
-      action: o.action || "观察",
-      reason: o.reason || "",
+      action,
+      actionType: action,
+      actionLabel: ACTION_LABELS[action] || String(o.action || "观察"),
+      reason: String(o.actionReason || o.reason || ""),
+      trend: String(o.trend || ""),
+      evidence: String(o.evidence || ""),
+      buyCondition: o.buyCondition === void 0 || o.buyCondition === null ? "" : String(o.buyCondition),
+      sellCondition: o.sellCondition === void 0 || o.sellCondition === null ? "" : String(o.sellCondition),
+      risk: String(o.risk || ""),
+      unanalyzed: false,
       targetPct: null
-    };
+    });
+  });
+  const unanalyzedCodes = [];
+  holdings.forEach((h) => {
+    const code = String(h && h.code || "");
+    if (!code || seenCodes.has(code)) return;
+    unanalyzedCodes.push(code);
+    suggestions.push({
+      fund: h.name || code,
+      code,
+      action: "unanalyzed",
+      actionType: "unanalyzed",
+      actionLabel: "未完成分析",
+      reason: "AI 未返回该基金的分析结果，本次不生成操作建议，不得视为持有结论。",
+      trend: "",
+      evidence: "",
+      buyCondition: "",
+      sellCondition: "",
+      risk: "",
+      unanalyzed: true,
+      targetPct: null
+    });
   });
   return {
     healthScore: null,
@@ -284,7 +342,9 @@ function normalizeAnalysis(raw, data) {
     riskScore: null,
     summary: raw && raw.summary || "",
     rebalanceSuggestion: "",
-    suggestions
+    suggestions,
+    unanalyzedCodes,
+    incomplete: unanalyzedCodes.length > 0
   };
 }
 async function analyzeWithPrompt(portfolioData, config, chatImpl) {
@@ -313,21 +373,17 @@ async function analyzeWithPrompt(portfolioData, config, chatImpl) {
     return fallback;
   }
 }
-var ACTION_VERBS, ROLE_LABEL;
+var ACTION_VERBS, ACTION_LABELS, ROLE_LABEL, UNIFIED_ANALYSIS_INSTRUCTION;
 var init_analysisPrompt = __esm({
   "src/services/ai/analysisPrompt.ts"() {
-    ACTION_VERBS = [
-      "继续持有",
-      "暂不操作",
-      "暂不补仓",
-      "分批补仓",
-      "做T",
-      "适量减仓",
-      "反弹减仓",
-      "反弹退出",
-      "退出",
-      "观察"
-    ];
+    ACTION_VERBS = ["hold", "buy", "sell", "t", "watch"];
+    ACTION_LABELS = {
+      hold: "继续持有",
+      buy: "加仓",
+      sell: "减仓",
+      t: "做T",
+      watch: "观察"
+    };
     ROLE_LABEL = {
       core: "核心宽基",
       growth: "成长配置",
@@ -336,16 +392,61 @@ var init_analysisPrompt = __esm({
       diversifier: "分散配置",
       unknown: "未确认"
     };
+    UNIFIED_ANALYSIS_INSTRUCTION = `你是一个真正理解这个基金账户"过去发生了什么"的资深投资顾问。请基于本 JSON 中的账户数据（account / strategies / portfolioSummary / holdings）完成分析，并给出结构化结论。
+
+【数据读取规则】
+- holdings[] 为当前持仓：amount=市值(元)、cost=成本(元)、profit=盈亏(元)、profitRate=盈亏率(成本口径=盈亏/成本，null=不可用)、todayChange/todayProfit=今日估算；
+- performance：return1m/3m/6m/1y=近1/3/6/12月收益(小数比率，-0.0736=-7.36%)、maxDrawdown1y=近1年最大回撤、drawdownFromHigh1y=距近1年高点回撤、volatility20d=近20日波动率、trend=趋势(up/sideways/down/unknown)、dataAsOf=净值日期、historyDays=有效交易日数；
+- benchmark：已配置基准的同期收益与相对超额(rel*)；未配置基准的基金严禁默认与沪深300比较；
+- allocation：role=基金角色、maxAmount=仓位上限(元，null=无上限)、overlapWarning=重仓重合警示；topHoldings=前十大重仓摘要；overlapDetail=基金间重合明细；
+- transactions[]：真实交易点（type: buy=买入/加仓、sell=卖出/减仓；date；amount=金额(元)），最新在前，来自第三方同步差异推导与用户记账；必须消费，严禁编造或忽略交易记录；
+- dataWarnings[]：数据质量警告（存在可靠性问题的字段清单），分析时必须考虑；
+- null / 空字段=数据缺失，严禁当作0或编造。
+
+【分析纪律（强制）】
+1. 对每只基金必须区分三个问题：是否值得继续持有？当前仓位是否合理？今天是否适合卖？长期应退出 ≠ 今天大跌必须割肉；长期值得持有 ≠ 当前仓位过高时不能减仓。
+2. 严禁机械化规则：今天涨→卖、今天跌→减、盈利→止盈、亏损→止损、跌多→补、涨多→卖，一律禁止。必须综合【量化表现（趋势/回撤/波动率）、基准相对表现、基金角色与上限、当前仓位、持仓成本、transactions 交易记录、基金间重合度、用户策略、回本目标】再给操作。
+3. 禁止仅凭以下单一信息给出买卖建议：当日涨跌幅、单只基金浮亏比例、个别股票重合、连续下跌天数、不完整或未经验证的信息。
+4. 必须消费 transactions：识别每只基金最近加仓/减仓的时间、方向与金额并纳入判断（如「近期仍有加仓说明用户在主动投入」）；无交易记录时如实说明，禁止编造交易信号。
+5. 数据不足的基金（trend=unknown、historyDays 少、基准未提供、回撤未提供）必须在 evidence 中明确标注「历史数据不足」，可给 watch/hold 结论，不得强行下判断。
+6. 禁止只根据当天估值涨跌或重仓股涨跌决定操作。
+7. 核心宽基角色与 maxAmount 是有效策略输入：任何针对核心宽基的减仓建议必须论证「为什么需要调整核心配置本身」（如超过上限、组合暴露失衡），不得以持仓重合为理由。
+8. 若建议减仓，必须明确说明"为什么减这只、而不是另一只"。
+9. 评估理由中的数字必须直接引用 JSON 中的真实数据，严禁编造未提供的数字；某项数据「未提供」时不得假装它存在。
+
+【输出规范（严格 JSON，不要 markdown）】
+{
+  "summary": "今日总体判断（市场与组合状态、最重要的操作方向、当前最大风险）",
+  "operations": [
+    {
+      "fundCode": "基金代码",
+      "trend": "up|sideways|down|unknown",
+      "evidence": "判断依据（引用真实数据：收益率/回撤/波动率/基准超额/成本/仓位占比/角色上限/transactions 加减仓记录）",
+      "action": "hold|buy|sell|t|watch",
+      "actionReason": "操作理由（说明为什么是这个动作而不是其他动作）",
+      "buyCondition": "可执行买入条件（如「跌破X」或「回落至Y%」），不适用填 null",
+      "sellCondition": "可执行卖出条件（如「反弹至X」或「跌破前低」），不适用填 null",
+      "risk": "主要风险提示"
+    }
+  ]
+}
+- operations 必须覆盖 holdings 中所有基金，每只一条，不得遗漏、不得合并；
+- action 枚举：hold=继续持有、buy=加仓、sell=减仓/退出、t=做T、watch=观察；退出与反弹减仓必须给 sell，不得归为 hold；
+- 每只基金必须有独立判断与完整字段。`;
   }
 });
 
 // src/services/ai/index.ts
 var index_exports = {};
 __export(index_exports, {
+  ACTION_LABELS: () => ACTION_LABELS,
+  ACTION_VERBS: () => ACTION_VERBS,
+  UNIFIED_ANALYSIS_INSTRUCTION: () => UNIFIED_ANALYSIS_INSTRUCTION,
   analyzePortfolio: () => analyzePortfolio6,
   buildAnalysisPrompt: () => buildAnalysisPrompt,
   buildCompactDataBlocks: () => buildCompactDataBlocks,
   chat: () => chat6,
+  normalizeAction: () => normalizeAction,
   normalizeAnalysis: () => normalizeAnalysis,
   toCompactRows: () => toCompactRows
 });
@@ -648,10 +749,14 @@ async function analyzePortfolio6(portfolioData, config) {
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
+  ACTION_LABELS,
+  ACTION_VERBS,
+  UNIFIED_ANALYSIS_INSTRUCTION,
   analyzePortfolio,
   buildAnalysisPrompt,
   buildCompactDataBlocks,
   chat,
+  normalizeAction,
   normalizeAnalysis,
   toCompactRows
 });

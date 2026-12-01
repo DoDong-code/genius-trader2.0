@@ -3,6 +3,51 @@ const app = getApp();
 import { http, getApiBase, PUBLIC_API_BASE } from '../../utils/request.js';
 import { formatShanghaiTime } from '../../utils/formatTime.js';
 
+// 统一 AI 分析指令（与分析页 /api/ai/analyze 共用同一套分析纪律）。
+// 规范唯一来源 = src/services/ai/analysisPrompt.ts 的 UNIFIED_ANALYSIS_INSTRUCTION；
+// 此处副本仅用于「服务端统一导出不可用」时的本地回退路径，两处文本必须保持同步。
+const LOCAL_FALLBACK_ANALYSIS_INSTRUCTION = `你是一个真正理解这个基金账户"过去发生了什么"的资深投资顾问。请基于本 JSON 中的账户数据（account / strategies / portfolioSummary / holdings）完成分析，并给出结构化结论。
+
+【数据读取规则】
+- holdings[] 为当前持仓：amount=市值(元)、cost=成本(元)、profit=盈亏(元)、profitRate=盈亏率(成本口径=盈亏/成本，null=不可用)、todayChange/todayProfit=今日估算；
+- performance：return1m/3m/6m/1y=近1/3/6/12月收益(小数比率，-0.0736=-7.36%)、maxDrawdown1y=近1年最大回撤、drawdownFromHigh1y=距近1年高点回撤、volatility20d=近20日波动率、trend=趋势(up/sideways/down/unknown)、dataAsOf=净值日期、historyDays=有效交易日数；
+- benchmark：已配置基准的同期收益与相对超额(rel*)；未配置基准的基金严禁默认与沪深300比较；
+- allocation：role=基金角色、maxAmount=仓位上限(元，null=无上限)、overlapWarning=重仓重合警示；topHoldings=前十大重仓摘要；overlapDetail=基金间重合明细；
+- transactions[]：真实交易点（type: buy=买入/加仓、sell=卖出/减仓；date；amount=金额(元)），最新在前，来自第三方同步差异推导与用户记账；必须消费，严禁编造或忽略交易记录；
+- dataWarnings[]：数据质量警告（存在可靠性问题的字段清单），分析时必须考虑；
+- null / 空字段=数据缺失，严禁当作 0 或编造。
+
+【分析纪律（强制）】
+1. 对每只基金必须区分三个问题：是否值得继续持有？当前仓位是否合理？今天是否适合卖？长期应退出 ≠ 今天大跌必须割肉；长期值得持有 ≠ 当前仓位过高时不能减仓。
+2. 严禁机械化规则：今天涨→卖、今天跌→减、盈利→止盈、亏损→止损、跌多→补、涨多→卖，一律禁止。必须综合【量化表现（趋势/回撤/波动率）、基准相对表现、基金角色与上限、当前仓位、持仓成本、transactions 交易记录、基金间重合度、用户策略、回本目标】再给操作。
+3. 禁止仅凭以下单一信息给出买卖建议：当日涨跌幅、单只基金浮亏比例、个别股票重合、连续下跌天数、不完整或未经验证的信息。
+4. 必须消费 transactions：识别每只基金最近加仓/减仓的时间、方向与金额并纳入判断（如「近期仍有加仓说明用户在主动投入」）；无交易记录时如实说明，禁止编造交易信号。
+5. 数据不足的基金（trend=unknown、historyDays 少、基准未提供、回撤未提供）必须在 evidence 中明确标注「历史数据不足」，可给 watch/hold 结论，不得强行下判断。
+6. 禁止只根据当天估值涨跌或重仓股涨跌决定操作。
+7. 核心宽基角色与 maxAmount 是有效策略输入：任何针对核心宽基的减仓建议必须论证「为什么需要调整核心配置本身」（如超过上限、组合暴露失衡），不得以持仓重合为理由。
+8. 若建议减仓，必须明确说明"为什么减这只、而不是另一只"。
+9. 评估理由中的数字必须直接引用 JSON 中的真实数据，严禁编造未提供的数字；某项数据「未提供」时不得假装它存在。
+
+【输出规范（严格 JSON，不要 markdown）】
+{
+  "summary": "今日总体判断（市场与组合状态、最重要的操作方向、当前最大风险）",
+  "operations": [
+    {
+      "fundCode": "基金代码",
+      "trend": "up|sideways|down|unknown",
+      "evidence": "判断依据（引用真实数据：收益率/回撤/波动率/基准超额/成本/仓位占比/角色上限/transactions 加减仓记录）",
+      "action": "hold|buy|sell|t|watch",
+      "actionReason": "操作理由（说明为什么是这个动作而不是其他动作）",
+      "buyCondition": "可执行买入条件（如「跌破X」或「回落至Y%」），不适用填 null",
+      "sellCondition": "可执行卖出条件（如「反弹至X」或「跌破前低」），不适用填 null",
+      "risk": "主要风险提示"
+    }
+  ]
+}
+- operations 必须覆盖 holdings 中所有基金，每只一条，不得遗漏、不得合并；
+- action 枚举：hold=继续持有、buy=加仓、sell=减仓/退出、t=做T、watch=观察；退出与反弹减仓必须给 sell，不得归为 hold；
+- 每只基金必须有独立判断与完整字段。`;
+
 Page({
   data: {
     activeAccountName: '',
@@ -276,7 +321,9 @@ Page({
       const NAV_HISTORY_DAYS = 15;
 
       // 优先走服务端统一导出端点：与 AI 分析同源，含 performance / benchmark /
-      // allocation / portfolioSummary 数据增强字段；端点不可用时回退本地构建（旧逻辑）。
+      // allocation / portfolioSummary / transactions 数据增强字段，并附带统一 AI
+      // 分析指令 analysisInstruction（与分析页同一套纪律），复制后可直接交给第三方 AI。
+      // 端点不可用时回退本地构建（下方旧逻辑，复制前会明确提示）。
       try {
         const exportRes = await http.get(
           '/api/portfolio/analysis-export',
@@ -291,7 +338,7 @@ Page({
           return;
         }
       } catch (exportErr) {
-        // 服务端导出不可用 → 回退本地构建
+        // 服务端导出不可用 → 回退本地构建（复制前明确提示，不静默降级）
       }
 
       const funds = (account.funds || []).filter(f => f && f.code);
@@ -363,14 +410,28 @@ Page({
             todayProfit: Number(todayProfit.toFixed(2)),
             navUpdatedAt: f.navUpdatedAt || (f.latest_nav && f.latest_nav.date) || null,
             navHistory: navMap.get(String(f.code || '')) || '',
-            topHoldings: holdingsMap.get(String(f.code || '')) || ''
+            topHoldings: holdingsMap.get(String(f.code || '')) || '',
+            // 交易点（与服务端导出同字段：buy=买入/加仓、sell=卖出/减仓，最新在前）；
+            // 同步账户由服务端同步差异推导，手动账户为用户记账；无记录 []。
+            transactions: Array.isArray(f.transactions) ? f.transactions : []
           };
         })
       };
+      // 统一 AI 分析指令：与分析页同一套纪律（本地回退副本，须与
+      // src/services/ai/analysisPrompt.ts UNIFIED_ANALYSIS_INSTRUCTION 保持同步）
+      payload.analysisInstruction = LOCAL_FALLBACK_ANALYSIS_INSTRUCTION;
+      payload.dataQuality = 'local-fallback';
 
+      // 明确提示：本次为本地回退版（无 performance/benchmark 增强字段），避免静默生成质量不一致的数据
       wx.setClipboardData({
         data: JSON.stringify(payload, null, 2),
-        success: () => wx.showToast({ title: `已复制「${account.name || '当前账户'}」的分析 JSON`, icon: 'none' })
+        success: () => {
+          wx.showModal({
+            title: '已复制（本地回退版）',
+            content: '服务端统一导出暂不可用，本次为本地基础数据（无 performance / benchmark 增强字段），已附加统一 AI 分析指令。建议稍后重试以获取完整授权 JSON。',
+            showCancel: false
+          });
+        }
       });
     } catch (e) {
       wx.hideLoading();
