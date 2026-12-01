@@ -1,0 +1,25 @@
+<!-- pages/pnl/pnl.wxml -->
+<!-- 与 pages/fund 同构：fixed topbar（app.wxss 全局样式）+ 返回按钮；内容由 pnlDrawer 组件承载 -->
+<view class="container" style="padding-top: {{statusBarHeight + navBarHeight}}px;">
+
+  <view class="topbar" style="padding-top: {{statusBarHeight}}px; height: {{statusBarHeight + navBarHeight}}px;">
+    <view class="topbar-content" style="height: {{navBarHeight}}px; display: flex; align-items: center; justify-content: flex-start; padding-left: 28rpx;">
+      <view class="back-button" bindtap="onBackClick" style="font-size: 30rpx; color: #1764ff; font-weight: 500; display: flex; align-items: center; margin-right: 18rpx; padding: 10rpx 0;">
+        <text style="font-size: 40rpx; margin-right: 4rpx; font-weight: 300;">‹</text>返回
+      </view>
+      <view class="brand">Genius trader</view>
+    </view>
+  </view>
+
+  <view class="pnl-page-body" style="height: calc(100vh - {{statusBarHeight + navBarHeight}}px);">
+    <pnl-drawer wx:if="{{accountName}}"
+                visible="{{visible}}"
+                accountName="{{accountName}}"
+                funds="{{funds}}"
+                todayProfit="{{todayProfit}}"
+                todayRate="{{todayRate}}"
+                safeTop="{{0}}"
+                bind:close="onBackClick" />
+  </view>
+
+</view>

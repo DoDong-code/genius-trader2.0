@@ -1,0 +1,11 @@
+/* pages/pnl/pnl.wxss */
+/* 与 fund 页同构：topbar/.brand/.back-button 样式来自 app.wxss 全局定义 */
+page {
+  background: #f5f5f7;
+}
+
+/* 内容区高度由 wxml 内联 calc 给出（100vh - topbar），此处仅兜底 */
+.pnl-page-body {
+  width: 100%;
+  overflow: hidden;
+}

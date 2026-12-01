@@ -64,8 +64,9 @@
         <text class="asc-label">总资产</text>
         <text class="asc-value asc-total-value">{{totalAssetsStr}}</text>
       </view>
-      <view class="asc-col asc-col-right">
-        <text class="asc-label">今日收益</text>
+      <!-- 今日收益可点击 → 盈亏分析抽屉（与 Web 端入口一致） -->
+      <view class="asc-col asc-col-right" bindtap="onOpenPnlDrawer">
+        <text class="asc-label">今日收益<text class="asc-open-hint"> ›</text></text>
         <view class="asc-profit-line">
           <text class="asc-value {{todayProfit > 0 ? 'positive' : (todayProfit < 0 ? 'negative' : '')}}">{{todayProfitStr}}</text>
           <text class="asc-pct {{todayProfit > 0 ? 'positive' : (todayProfit < 0 ? 'negative' : '')}}">{{todayProfitPctStr}}</text>
@@ -161,8 +162,16 @@
     </view>
   </view>
 
-  <!-- Add Fund Drawer Modal -->
-  <view class="modal-overlay" wx:if="{{showAddModal}}" bindtap="hideAddModal">
+  <!-- 盈亏分析抽屉（收益走势/收益日历/盈亏明细，2026-11-30 从 Web 端移植） -->
+  <!-- 盈亏分析：独立页面 /pages/pnl（与基金详情页同构），onOpenPnlDrawer 经 navigateTo 推入 -->
+
+  <!-- Add Fund Drawer Modal：底部弹出层，边缘内滑 = 关闭 -->
+  <page-container wx:if="{{showAddModal}}" show="{{showAddModal}}"
+                  position="bottom" duration="240" overlay z-index="{{2000}}"
+                  overlay-style="background-color: rgba(0,0,0,0.4);"
+                  custom-style="background-color: transparent;"
+                  bind:clickoverlay="hideAddModal">
+    <view class="modal-wrap">
     <view class="modal-content" catchtap="preventBubble">
       <view class="modal-title">导入/添加基金持仓</view>
 
@@ -214,10 +223,16 @@
         <button class="btn btn-secondary" bindtap="hideAddModal">取消</button>
       </view>
     </view>
-  </view>
+    </view>
+  </page-container>
 
-  <!-- Customize Header Order Modal -->
-  <view class="modal-overlay" wx:if="{{showCustomizeModal}}" bindtap="onCancelCustomize">
+  <!-- Customize Header Order Modal：底部弹出层，边缘内滑 = 关闭 -->
+  <page-container wx:if="{{showCustomizeModal}}" show="{{showCustomizeModal}}"
+                  position="bottom" duration="240" overlay z-index="{{2000}}"
+                  overlay-style="background-color: rgba(0,0,0,0.4);"
+                  custom-style="background-color: transparent;"
+                  bind:clickoverlay="onCancelCustomize">
+    <view class="modal-wrap">
     <view class="modal-content customize-modal" catchtap="preventBubble">
       <view class="modal-title">自定义表头顺序</view>
 
@@ -246,6 +261,7 @@
         <button class="btn btn-primary" style="width: 100%; border-radius: 999rpx; padding: 0 32rpx; font-size: 28rpx; font-weight: 500;" bindtap="onSaveCustomize">完成</button>
       </view>
     </view>
-  </view>
+    </view>
+  </page-container>
 
 </view>

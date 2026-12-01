@@ -133,6 +133,13 @@
   z-index: 2000;
 }
 
+/* page-container 内容定位容器：保证 modal-content 贴住屏幕底部 */
+.modal-wrap {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+}
+
 .modal-content {
   background-color: #ffffff;
   border-top-left-radius: 32rpx;

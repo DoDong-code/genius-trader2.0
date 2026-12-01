@@ -212,8 +212,13 @@
   </block>
   </scroll-view>
 
-  <!-- Create Account Drawer Modal -->
-  <view class="modal-overlay" wx:if="{{showAddModal}}" bindtap="hideAddModal">
+  <!-- Create Account Drawer Modal：底部弹出层，边缘内滑 = 关闭 -->
+  <page-container wx:if="{{showAddModal}}" show="{{showAddModal}}"
+                  position="bottom" duration="240" overlay z-index="{{2000}}"
+                  overlay-style="background-color: rgba(0,0,0,0.4);"
+                  custom-style="background-color: transparent;"
+                  bind:clickoverlay="hideAddModal">
+    <view class="modal-wrap">
     <view class="modal-content" catchtap="preventBubble">
       <view class="modal-title">创建新配置账户</view>
       
@@ -232,6 +237,7 @@
         <button class="btn btn-secondary" bindtap="hideAddModal">取消</button>
       </view>
     </view>
-  </view>
+    </view>
+  </page-container>
 
 </view>

@@ -178,6 +178,21 @@
       var est = todayEstimate();
       return { profit: est.profit, rate: est.rate, isEstimate: true, asOf: null };
     }
+    // 2026-12-01 口径统一：「全部」= 自建仓累计收益（成本口径 = 市值−成本），
+    // 直接取服务端成本锚定的绝对累计终点，与首页「累计收益」完全一致；
+    // 本周/本月/今年仍为还原窗口内的净值涨跌收益（Σ日收益）。
+    if (pnl.period === 'all') {
+      var seriesAll = (pnl.data && pnl.data.series) || [];
+      var lastRow = seriesAll.length ? seriesAll[seriesAll.length - 1] : null;
+      if (lastRow && Number.isFinite(Number(lastRow.cumAbs))) {
+        return {
+          profit: Number(lastRow.cumAbs),
+          rate: lastRow.cumAbsRate == null ? null : Number(lastRow.cumAbsRate),
+          isEstimate: false,
+          asOf: pnl.data ? pnl.data.lastDate : null
+        };
+      }
+    }
     var ps = seriesForPeriod(pnl.period);
     var sum = ps.sub.reduce(function (s, p) { return s + (Number(p.profit) || 0); }, 0);
     return {
@@ -296,7 +311,9 @@
   function renderTrend() {
     var head =
       '<div class="pnl-section-head"><span class="pnl-section-title">收益走势</span>' +
-      '<span class="pnl-section-sub">' + (pnl.mode === 'amount' ? '期间累计收益（金额）' : '期间累计收益率（%）') + '</span></div>';
+      '<span class="pnl-section-sub">' + (pnl.trendPeriod === 'all' && Number(pnl.data && pnl.data.costTotal) > 0
+        ? (pnl.mode === 'amount' ? '累计收益（金额·成本口径）' : '累计收益率（成本口径 %）')
+        : (pnl.mode === 'amount' ? '期间累计收益（金额）' : '期间累计收益率（%）')) + '</span></div>';
     var tabs = '<div class="pnl-trend-tabs">' +
       TREND_PERIODS.map(function (p) {
         return '<button type="button" class="pnl-trend-tab' + (pnl.trendPeriod === p.key ? ' active' : '') + '" data-pnl-trend="' + p.key + '">' + p.label + '</button>';
@@ -305,16 +322,36 @@
     // 2026-11-27 修复口径不统一：曲线画「期间累计」（从期间起点逐日累加），
     // 与汇总卡「期间收益」同口径 → 曲线终点值 == 汇总卡数值。
     // 此前画的是 series 的绝对累计 cum（自还原窗口起算），导致今年 tab 曲线 +6789 vs 汇总 -13954。
+    // 2026-12-01：「全部」tab 切换为成本锚定绝对累计 cumAbs（= Σ(市值−成本)），
+    // 终点 == 首页累计收益（成本口径），与「全部」汇总卡同口径。
+    var useAbsAll = pnl.trendPeriod === 'all' &&
+      Number(pnl.data && pnl.data.costTotal) > 0 &&
+      ps.sub.length && ps.sub[ps.sub.length - 1].cumAbs != null;
     var denom = ps.prevValue > 0 ? ps.prevValue : ((pnl.data && pnl.data.base) || 0);
     var acc = 0;
-    var points = ps.sub.map(function (p) {
-      acc += Number(p.profit) || 0;
-      return {
-        date: p.date,
-        v: pnl.mode === 'amount' ? Math.round(acc * 100) / 100 : (denom > 0 ? Math.round(acc / denom * 10000) / 100 : 0),
-        profit: Number(p.profit) || 0
-      };
-    });
+    var points;
+    if (useAbsAll) {
+      points = ps.sub.map(function (p) {
+        var vAbs = Number(p.cumAbs);
+        var rAbs = p.cumAbsRate == null ? null : Number(p.cumAbsRate);
+        return {
+          date: p.date,
+          v: pnl.mode === 'amount'
+            ? (Number.isFinite(vAbs) ? Math.round(vAbs * 100) / 100 : 0)
+            : (rAbs != null ? Math.round(rAbs * 10000) / 100 : 0),
+          profit: Number(p.profit) || 0
+        };
+      });
+    } else {
+      points = ps.sub.map(function (p) {
+        acc += Number(p.profit) || 0;
+        return {
+          date: p.date,
+          v: pnl.mode === 'amount' ? Math.round(acc * 100) / 100 : (denom > 0 ? Math.round(acc / denom * 10000) / 100 : 0),
+          profit: Number(p.profit) || 0
+        };
+      });
+    }
     return head + tabs + '<div class="pnl-trend-chart">' + trendSvg(points) + '</div>';
   }
 

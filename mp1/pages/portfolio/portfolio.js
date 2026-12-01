@@ -126,6 +126,12 @@ Page({
     drawerTopPad: 0,
     drawerCloseTop: 0,
 
+    // 盈亏分析抽屉（2026-11-30 从 Web 端移植）：今日收益点击打开
+    pnlDrawerVisible: false,
+    pnlFunds: [],          // [{code,name,amount,profit,pct}] 页面已按官方净值/估值口径算好
+    pnlTodayProfit: 0,     // 与汇总卡「今日收益」同源
+    pnlTodayRate: 0,       // 当日收益率（小数）
+
     // Add Fund Modal inputs
     showAddModal: false,
     newFundCode: '',
@@ -544,6 +550,7 @@ Page({
     let totalAssets = 0;
     let todayProfit = 0;
     let totalProfit = 0;
+    const pnlFunds = []; // 盈亏分析抽屉用（与下方口径完全同源）
 
     funds.forEach(f => {
       const amt = Number(f.amount) || 0;
@@ -577,6 +584,14 @@ Page({
       totalAssets += amt;
       todayProfit += Number.isFinite(Number(finalTodayProfit)) ? Number(finalTodayProfit) : 0;
       totalProfit += profitVal;
+      // 盈亏抽屉：与汇总卡同一口径的每只基金当日收益
+      pnlFunds.push({
+        code: f.code,
+        name: f.name || f.code,
+        amount: amt,
+        profit: Number.isFinite(Number(finalTodayProfit)) ? Number(finalTodayProfit) : 0,
+        pct: Number.isFinite(Number(finalTodayPct)) ? Number(finalTodayPct) : null
+      });
     });
 
     const totalCost = totalAssets - totalProfit;
@@ -599,7 +614,11 @@ Page({
       todayProfitPctStr: pct(todayProfitPct / 100),
       totalProfit,
       totalProfitStr: `${totalProfit >= 0 ? '+' : '-'}¥${money(Math.abs(totalProfit))}`,
-      totalProfitPctStr: pct(totalProfitPct / 100)
+      totalProfitPctStr: pct(totalProfitPct / 100),
+      // 盈亏分析抽屉数据（与上方汇总同一次循环产出，天然同源）
+      pnlFunds,
+      pnlTodayProfit: todayProfit,
+      pnlTodayRate: totalAssets > 0 ? todayProfit / totalAssets : 0
     });
 
     this.updateSortUI();
@@ -1239,6 +1258,22 @@ Page({
       dragStartIndex: -1,
       dragCurrentIndex: -1,
       itemOffsets: []
+    });
+  },
+
+  // ---------- 盈亏分析抽屉（2026-11-30 从 Web 端移植） ----------
+  // 入口：汇总卡「今日收益」点击（与 Web 端 .portfolio-summary-today 一致）
+  // 盈亏分析：独立页面推入（与基金详情 navigateTo 同构），数据经 globalData 一次性携带
+  onOpenPnlDrawer() {
+    if (!this.data.activeAccountName) return;
+    getApp().globalData.__pnlPayload = {
+      accountName: this.data.activeAccountName,
+      funds: this.data.pnlFunds || [],
+      todayProfit: this.data.pnlTodayProfit || 0,
+      todayRate: this.data.pnlTodayRate || 0
+    };
+    wx.navigateTo({
+      url: '/pages/pnl/pnl?account=' + encodeURIComponent(this.data.activeAccountName)
     });
   },
 

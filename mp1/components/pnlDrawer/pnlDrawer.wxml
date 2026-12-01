@@ -1,0 +1,167 @@
+<!-- components/pnlDrawer/pnlDrawer.wxml -->
+<!-- 盈亏分析抽屉：收益走势 / 盈亏日历 / 盈亏明细（2026-11-30 从 Web 端移植） -->
+<!-- 组件渲染在独立页面 /pages/pnl 内（与基金详情页同构）：
+     返回 = 页面 topbar ‹返回 / 系统边缘内滑，组件内不再放关闭按钮 -->
+<view class="pnl-root" wx:if="{{rendered}}" catchtouchmove="preventTouch">
+  <view class="pnl-panel" style="padding-top: {{safeTop}}px;">
+    <!-- 头部：标题 / 刷新 / 期间 tabs / 汇总 -->
+    <view class="pnl-header">
+      <view class="pnl-header-top">
+        <text class="pnl-eyebrow">盈亏分析</text>
+      </view>
+      <view class="pnl-title-row">
+        <text class="pnl-title">{{accountName}}</text>
+        <view class="pnl-refresh" bindtap="onRefresh">刷新</view>
+      </view>
+
+      <block wx:if="{{!loading && !error}}">
+        <view class="pnl-period-tabs">
+          <view wx:for="{{periodTabs}}" wx:key="key"
+                class="pnl-period-tab {{item.active ? 'active' : ''}}"
+                data-key="{{item.key}}" bindtap="onPeriodTap">{{item.label}}</view>
+        </view>
+        <view class="pnl-summary" wx:if="{{summary}}">
+          <view class="pnl-summary-main">
+            <text class="pnl-summary-label">期间收益</text>
+            <text class="pnl-summary-value {{summary.valueCls}}">{{summary.valueStr}}</text>
+            <text class="pnl-summary-rate">{{summary.rateStr}}</text>
+            <text class="pnl-summary-asof">{{summary.asofStr}}</text>
+          </view>
+          <view class="pnl-mode-toggle" bindtap="onModeToggle">金额 ⇄ 收益率</view>
+        </view>
+      </block>
+    </view>
+
+    <scroll-view scroll-y class="pnl-scroll" enhanced show-scrollbar="{{false}}">
+      <view wx:if="{{loading}}" class="pnl-status">正在加载盈亏历史…</view>
+      <view wx:elif="{{error}}" class="pnl-status pnl-error">{{error}}</view>
+      <block wx:else>
+        <!-- ① 收益走势 -->
+        <view class="pnl-section">
+          <view class="pnl-section-head">
+            <text class="pnl-section-title">收益走势</text>
+            <text class="pnl-section-sub">{{trend.sub}}</text>
+          </view>
+          <view class="pnl-trend-tabs">
+            <view wx:for="{{trendTabs}}" wx:key="key"
+                  class="pnl-trend-tab {{item.active ? 'active' : ''}}"
+                  data-key="{{item.key}}" bindtap="onTrendTabTap">{{item.label}}</view>
+          </view>
+          <block wx:if="{{trend.hasData}}">
+            <canvas type="2d" id="pnlTrendCanvas" class="pnl-trend-canvas"
+                    bindtouchstart="onTrendTouchStart"
+                    catchtouchmove="onTrendTouchMove"
+                    bindtouchend="onTrendTouchEnd"></canvas>
+            <view class="pnl-trend-labels">
+              <text>{{trend.labels[0]}}</text>
+              <text>{{trend.labels[1]}}</text>
+            </view>
+          </block>
+          <view wx:else class="pnl-empty">{{trend.emptyMsg}}</view>
+        </view>
+
+        <view class="pnl-divider"></view>
+
+        <!-- ② 盈亏日历 -->
+        <view class="pnl-section">
+          <view class="pnl-section-head">
+            <text class="pnl-section-title">盈亏日历</text>
+            <text class="pnl-section-sub">{{mode === 'amount' ? '按金额' : '按收益率'}}</text>
+          </view>
+          <view class="pnl-cal-toolbar">
+            <view class="pnl-cal-views">
+              <view wx:for="{{cal.views}}" wx:key="key"
+                    class="pnl-cal-view {{item.active ? 'active' : ''}}"
+                    data-key="{{item.key}}" bindtap="onCalViewTap">{{item.label}}</view>
+            </view>
+            <view class="pnl-cal-navwrap" wx:if="{{cal.showNav}}">
+              <view class="pnl-cal-nav" bindtap="onCalPrev">‹</view>
+              <text class="pnl-cal-label">{{cal.label}}</text>
+              <view class="pnl-cal-nav" bindtap="onCalNext">›</view>
+            </view>
+            <text wx:else class="pnl-cal-label pnl-cal-label-wide">{{cal.label}}</text>
+          </view>
+
+          <block wx:if="{{!cal.empty}}">
+            <view class="pnl-cal-week" wx:if="{{cal.isDayView}}">
+              <text wx:for="{{cal.weekHeader}}" wx:key="*this">{{item}}</text>
+            </view>
+            <view class="pnl-cal-grid {{cal.isDayView ? '' : 'months'}}"
+                  wx:for="{{cal.rows}}" wx:for-item="row" wx:key="key">
+              <view wx:for="{{row.cells}}" wx:for-item="cell" wx:key="k"
+                    class="pnl-cal-cell {{cell.tone}} {{cell.blank ? 'blank' : ''}} {{cell.today ? 'today' : ''}} {{cell.selected ? 'selected' : ''}}"
+                    data-kind="{{cell.kind}}" data-key="{{cell.key}}" bindtap="onCalCellTap">
+                <view class="pnl-cal-day">{{cell.dayLabel}}<text wx:if="{{cell.est}}" class="pnl-cal-est-tag">估</text></view>
+                <text class="pnl-cal-val">{{cell.val}}</text>
+              </view>
+            </view>
+            <view class="pnl-cal-footer" wx:if="{{cal.footer}}">
+              <text class="pnl-cal-footer-text {{cal.footerCls}}">{{cal.footer}}</text>
+            </view>
+          </block>
+          <view wx:else class="pnl-empty">{{cal.emptyMsg}}</view>
+        </view>
+
+        <view class="pnl-divider"></view>
+
+        <!-- ③ 盈亏明细 -->
+        <view class="pnl-section" wx:if="{{detail}}">
+          <!-- 默认：当日 TOP5 -->
+          <block wx:if="{{detail.isTop}}">
+            <view class="pnl-section-head">
+              <text class="pnl-section-title">当日盈亏明细</text>
+              <text class="pnl-section-sub">{{detail.sub}}</text>
+            </view>
+            <view class="pnl-top-tabs">
+              <view wx:for="{{detail.tabs}}" wx:key="key"
+                    class="pnl-top-tab {{item.active ? 'active' : ''}}"
+                    data-key="{{item.key}}" bindtap="onTopTabTap">{{item.label}}</view>
+            </view>
+            <block wx:if="{{detail.items.length}}">
+              <view class="pnl-top-row" wx:for="{{detail.items}}" wx:key="rank">
+                <text class="pnl-top-rank r{{item.rank}}">{{item.rank}}</text>
+                <view class="pnl-top-info">
+                  <text class="pnl-top-name">{{item.name}}</text>
+                  <view class="pnl-top-bar"><view class="pnl-top-bar-i {{item.cls}}" style="width: {{item.barW}}%"></view></view>
+                </view>
+                <text class="pnl-top-val {{item.cls}}">{{item.valStr}}</text>
+              </view>
+            </block>
+            <view wx:else class="pnl-empty">{{detail.emptyMsg}}</view>
+            <view class="pnl-hint">{{detail.hint}}</view>
+          </block>
+          <!-- 日历选中区间明细 -->
+          <block wx:else>
+            <view class="pnl-section-head">
+              <text class="pnl-section-title">{{detail.title}}</text>
+              <view class="pnl-detail-clear" bindtap="onDetailClear">返回当日</view>
+            </view>
+            <text class="pnl-detail-sub">{{detail.sub}}</text>
+            <view wx:if="{{detail.loading}}" class="pnl-status">{{detail.loadingMsg}}</view>
+            <view wx:elif="{{detail.error}}" class="pnl-status pnl-error">{{detail.error}}</view>
+            <block wx:elif="{{detail.items.length}}">
+              <view class="pnl-top-row" wx:for="{{detail.items}}" wx:key="rank">
+                <text class="pnl-top-rank">{{item.rank}}</text>
+                <view class="pnl-top-info">
+                  <text class="pnl-top-name">{{item.name}}</text>
+                  <view class="pnl-top-bar"><view class="pnl-top-bar-i {{item.cls}}" style="width: {{item.barW}}%"></view></view>
+                </view>
+                <text class="pnl-top-val {{item.cls}}">{{item.valStr}}</text>
+              </view>
+              <view class="pnl-cal-footer" wx:if="{{detail.totalStr}}">
+                <text class="pnl-cal-footer-text {{detail.totalCls}}">合计：{{detail.totalStr}}{{detail.rateStr}}</text>
+              </view>
+            </block>
+            <view wx:else class="pnl-empty">{{detail.emptyMsg}}</view>
+          </block>
+        </view>
+
+        <!-- 口径说明 / warnings -->
+        <view class="pnl-footnote" wx:if="{{warnings.length}}">
+          <text wx:for="{{warnings}}" wx:key="*this" class="pnl-footnote-item">{{item}}</text>
+        </view>
+        <view class="pnl-safe-bottom"></view>
+      </block>
+    </scroll-view>
+  </view>
+</view>

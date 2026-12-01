@@ -273,8 +273,13 @@
     </view>
   </view>
 
-  <!-- Edit / Trade / 定投 Modal -->
-  <view class="modal-overlay" wx:if="{{showEditModal}}" catchtap="hideEditModal">
+  <!-- Edit / Trade / 定投 Modal：底部弹出层，边缘内滑 = 关闭 -->
+  <page-container wx:if="{{showEditModal}}" show="{{showEditModal}}"
+                  position="bottom" duration="240" overlay z-index="{{2000}}"
+                  overlay-style="background-color: rgba(0,0,0,0.4);"
+                  custom-style="background-color: transparent;"
+                  bind:clickoverlay="hideEditModal">
+    <view class="modal-wrap">
     <view class="modal-content" catchtap="preventBubble">
       <view class="modal-title">修改持仓</view>
 
@@ -356,5 +361,6 @@
       </view>
       <view class="modal-delete-link" catchtap="deletePosition">删除此持仓</view>
     </view>
-  </view>
+    </view>
+  </page-container>
 </view>

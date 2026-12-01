@@ -60,6 +60,14 @@ async function loadFundSeries(userId, accountName, limit) {
     }
     const lastNav = points[points.length - 1].nav;
     const shares = Number(f.amount) / lastNav; // 近似份额还原（口径见文件头注释）
+    // 成本锚点（2026-12-01）：建仓净值 navP = cost / shares（= cost×lastNav/amount）。
+    // 有锚点的基金，绝对累计 cumAbs(t) = shares×(nav(t) − navP) = 市值(t) − 成本，
+    // 终点 = Σ(市值−成本) == 首页「累计收益」（成本口径），两端数字完全统一。
+    const costDirect = Number(f.cost);
+    const costBasis = Number(f.costBasis);
+    const cost = Number.isFinite(costDirect) && costDirect > 0 ? costDirect
+      : (Number.isFinite(costBasis) && costBasis > 0 ? costBasis : null);
+    const navP = cost !== null ? cost / shares : null;
     const navMap = new Map(points.map(p => [p.date, p.nav]));
     // 每个日期的前一个净值点（严格早于该日期；缺日不插值，取最近一个更早点）
     const prevMap = new Map();
@@ -68,7 +76,7 @@ async function loadFundSeries(userId, accountName, limit) {
       prevMap.set(p.date, prevNav);
       prevNav = p.nav;
     }
-    perFund.push({ code: String(f.code), name: String(f.name || f.code), shares, navMap, prevMap, points });
+    perFund.push({ code: String(f.code), name: String(f.name || f.code), shares, navMap, prevMap, points, cost, navP });
   }
   return { found: true, perFund, warnings };
 }
@@ -79,7 +87,8 @@ async function loadFundSeries(userId, accountName, limit) {
  * @param {number} [days] 还原窗口（交易日），默认 PNL_HISTORY_LIMIT
  * @returns {null | {
  *   account: string, firstDate: string, lastDate: string,
- *   base: number, series: Array<{date, profit, value, rate, cum, cumRate}>,
+ *   base: number, costTotal: number, costAnchored: boolean,
+ *   series: Array<{date, profit, value, rate, cum, cumRate, cumAbs, cumAbsRate}>,
  *   warnings: string[]
  * }} 账户不存在返回 null
  */
@@ -101,12 +110,26 @@ async function buildPnlHistory(userId, accountName, days) {
   const dates = Array.from(dateSet).sort();
   // 期初市值：每只基金「首个可算日」的前一日市值之和（累计收益率分母）
   let base = 0;
+  // 成本锚定（2026-12-01）：costTotal = Σ成本；cumStart = 绝对累计曲线的起点水平
+  // （= Σ shares×(firstPrevNav − navP)，即窗口首日前的存量盈亏，相对成本）。
+  // cumAbs(t) = cumStart + Σ profit(≤t)，终点 = Σ(市值−成本) == 首页累计收益。
+  let costTotal = 0;
+  let cumStart = 0;
+  let anchoredFunds = 0;
   for (const f of perFund) {
+    let firstPrev = null;
     for (const p of f.points) {
       const prevNav = f.prevMap.get(p.date);
-      if (prevNav !== null && prevNav !== undefined) { base += f.shares * prevNav; break; }
+      if (prevNav !== null && prevNav !== undefined) { firstPrev = prevNav; break; }
+    }
+    if (firstPrev !== null) base += f.shares * firstPrev;
+    if (f.navP !== null && firstPrev !== null) {
+      costTotal += f.cost;
+      cumStart += f.shares * (firstPrev - f.navP);
+      anchoredFunds += 1;
     }
   }
+  const costAnchored = perFund.length > 0 && anchoredFunds === perFund.length && costTotal > 0;
   const round2 = n => { const v = Math.round(n * 100) / 100; return v === 0 ? 0 : v; }; // 归一化 -0
   const round6 = n => { const v = Math.round(n * 1e6) / 1e6; return v === 0 ? 0 : v; };
   const series = [];
@@ -128,6 +151,8 @@ async function buildPnlHistory(userId, accountName, days) {
     }
     if (!hasData) continue; // 该日期无任何基金可算日收益（只有孤立净值点）→ 跳过
     cum += profit;
+    // 绝对累计（成本口径）：cumAbs(t) = cumStart + Σ profit(≤t) = Σ(市值(t) − 成本)
+    const cumAbs = cumStart + cum;
     // 日收益率分母：首选上一有数据日期市值；首日（prevValue=null）用期初市值 base 兜底
     const denom = (prevValue !== null && prevValue > 0) ? prevValue : (base > 0 ? base : null);
     const rate = denom ? profit / denom : null;
@@ -138,12 +163,20 @@ async function buildPnlHistory(userId, accountName, days) {
       value: round2(value),
       rate: rate === null ? null : round6(rate),
       cum: round2(cum),
-      cumRate: cumRate === null ? null : round6(cumRate)
+      cumRate: cumRate === null ? null : round6(cumRate),
+      // 成本锚定绝对累计（「全部」期间收益与首页累计收益同口径）
+      cumAbs: round2(cumAbs),
+      cumAbsRate: costTotal > 0 ? round6(cumAbs / costTotal) : null
     });
     prevValue = value;
   }
 
   if (warnings.length) warnings.push('历史日收益按「当前持仓 × 官方净值日涨跌」近似还原，不含历史申购/赎回时点差异');
+  if (costAnchored) {
+    warnings.push('「全部」为自建仓累计收益（成本口径 = 市值−成本），与首页累计收益一致；本周/本月/今年为还原窗口内的净值涨跌收益');
+  } else if (perFund.length) {
+    warnings.push('部分持仓缺少成本，累计收益未完全锚定成本口径');
+  }
   const first = series.length ? series[0] : null;
   const last = series.length ? series[series.length - 1] : null;
   return {
@@ -151,6 +184,8 @@ async function buildPnlHistory(userId, accountName, days) {
     firstDate: first ? first.date : null,
     lastDate: last ? last.date : null,
     base: round2(base),
+    costTotal: round2(costTotal),
+    costAnchored,
     series,
     warnings
   };

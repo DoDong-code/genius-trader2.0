@@ -161,6 +161,12 @@
   font-weight: 500;
 }
 
+/* 今日收益可点击进入盈亏分析抽屉（2026-11-30 移植） */
+.asc-open-hint {
+  color: #1764ff;
+  font-weight: 600;
+}
+
 .asc-value {
   font-size: 30rpx;
   font-weight: 700;
@@ -188,6 +194,13 @@
   top: 0; left: 0; right: 0; bottom: 0;
   background-color: rgba(0, 0, 0, 0.4);
   z-index: 2000;
+}
+
+/* page-container 内容定位容器：保证 modal-content（absolute bottom:0）贴住屏幕底部 */
+.modal-wrap {
+  position: relative;
+  width: 100%;
+  height: 100vh;
 }
 
 .modal-content {

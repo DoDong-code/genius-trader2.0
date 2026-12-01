@@ -3,6 +3,7 @@
     "pages/index/index",
     "pages/portfolio/portfolio",
     "pages/fund/fund",
+    "pages/pnl/pnl",
     "pages/analysis/analysis",
     "pages/setting/setting",
     "pages/profile/profile",

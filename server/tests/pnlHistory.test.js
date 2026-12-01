@@ -86,6 +86,41 @@ test('账户不存在 → null；无有效持仓 → 空 series + warnings', asy
   assert.ok(r.warnings.length >= 1);
 });
 
+test('成本锚定：cumAbs 终点 == Σ(市值−成本)（与首页累计收益同口径）', async () => {
+  stubFunds([
+    // shares=1000，navP = 900/1000 = 0.9 → cumAbs(01-05) = 1000×(1.1−0.9) = 200
+    { code: '000001', name: '基金A', amount: 1100, cost: 900 },
+    // shares=1000，navP = 2100/1000 = 2.1 → cumAbs(01-05) = 1000×(1.9−2.1) = −200
+    { code: '000002', name: '基金B', amount: 2000, cost: 2100 }
+  ]);
+  const r = await buildPnlHistory(9, '测试账户', 400);
+  assert.strictEqual(r.costTotal, 3000);
+  assert.strictEqual(r.costAnchored, true);
+  // cumStart = 1000×(1.0−0.9) + 1000×(2.0−2.1) = 100 − 100 = 0
+  assert.strictEqual(r.series[0].cumAbs, 0);
+  // cumAbs(01-06) = 0 + 100 = 100 == Σ(amount−cost) = 200 + (−100) = 100（首页累计收益口径）
+  assert.strictEqual(r.series[1].cumAbs, 100);
+  assert.strictEqual(r.series[1].cumAbsRate, 0.033333); // 100/3000，成本口径
+  // 旧字段 cum（窗口内累计）语义不变
+  assert.strictEqual(r.series[1].cum, 100);
+  assert.ok(r.warnings.some(w => w.includes('成本口径')));
+});
+
+test('成本锚定：costBasis 兜底 + 无成本基金回退窗口口径', async () => {
+  stubFunds([
+    // costBasis 兜底：navP = 880/1000 = 0.88 → cumAbs(01-05) = 1000×(1.1−0.88) = 220
+    { code: '000001', name: '基金A', amount: 1100, costBasis: 880 },
+    // 无成本：navP=null → 不锚定，窗口口径（cumAbs 从 0 起算）
+    { code: '000002', name: '基金B', amount: 2000 }
+  ]);
+  const r = await buildPnlHistory(9, '测试账户', 400);
+  assert.strictEqual(r.costAnchored, false);
+  assert.strictEqual(r.costTotal, 880);
+  // cumAbs(01-06) = 220 + (−100) + 100 = 220（B 未锚定，贡献 0 起点）
+  assert.strictEqual(r.series[1].cumAbs, 220);
+  assert.ok(r.warnings.some(w => w.includes('未完全锚定')));
+});
+
 test('区间明细：逐日累加口径与序列一致 + 排序 + 参数校验', async () => {
   stubFunds([
     { code: '000001', name: '基金A', amount: 1100 }, // shares = 1000
