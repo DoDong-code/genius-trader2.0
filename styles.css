@@ -7,6 +7,9 @@ button{min-width:1em}
 .think-header{display:flex;justify-content:space-between;align-items:center;cursor:pointer;user-select:none}
 .think-title{font-size:13px;font-weight:600;color:#6e6e73}
 .think-toggle{font-size:12px;color:#1764ff}
+.think-header-right{display:inline-flex;align-items:center;gap:10px}
+.think-close{width:20px;height:20px;line-height:18px;text-align:center;border-radius:50%;font-size:14px;color:#86868b;background:rgba(0,0,0,.05);cursor:pointer;user-select:none;flex-shrink:0;transition:background .15s,color .15s}
+.think-close:hover{background:rgba(0,0,0,.1);color:#1d1d1f}
 .think-body{margin-top:10px;padding-left:10px;border-left:2px solid rgba(0,0,0,.07);display:flex;flex-direction:column;gap:12px}
 .think-step{display:flex;flex-direction:column;gap:4px}
 .think-step-head{display:flex;align-items:center;gap:6px}
@@ -24,8 +27,15 @@ button{min-width:1em}
 /* ── 结构化 AI 总结（五模块分区渲染，2026-12-01 可读性优化；总览今日操作建议 + 分析页共用） ── */
 .ai-summary-modules{display:flex;flex-direction:column;gap:18px;margin-top:12px}
 .asm-strategy{background:rgba(22,100,255,.06);border:1px solid rgba(22,100,255,.16);border-radius:12px;padding:14px 18px}
+/* 今日整体策略：默认折叠，点击头部展开详情（2026-12-01 用户定版） */
+.asm-strategy-head{display:flex;justify-content:space-between;align-items:center;cursor:pointer;user-select:none}
+.asm-strategy-head:hover .asm-eyebrow{color:#0e5edb}
+.asm-strategy-arrow{font-size:12px;color:#1764ff;transition:transform .2s ease;line-height:1}
+.asm-strategy.asm-strategy-open .asm-strategy-arrow{transform:rotate(180deg)}
+.asm-strategy .asm-strategy-text{display:none;margin:8px 0 0;font-size:15px;font-weight:600;color:#1d1d1f;line-height:1.55}
+.asm-strategy.asm-strategy-open .asm-strategy-text{display:block}
 .asm-eyebrow{display:inline-block;font-size:12px;font-weight:700;color:#1764ff;letter-spacing:.04em;margin-bottom:6px}
-.asm-strategy-text{margin:0;font-size:15px;font-weight:600;color:#1d1d1f;line-height:1.55}
+.asm-strategy .asm-eyebrow{margin-bottom:0}
 .asm-section{padding:2px 2px 0}
 .asm-section-title{font-size:13px;font-weight:700;color:#86868b;margin-bottom:10px;letter-spacing:.02em}
 .asm-actions,.asm-watch-list,.asm-risk-list{list-style:none;margin:0;padding:0}
@@ -78,12 +88,11 @@ button{min-width:1em}
 
 /* ── 按钮内部进度条（2026-12-01：5 个按钮统一「原按钮内置进度条」；fill 用 currentColor 适配蓝底/白底按钮） ── */
 .bp-active{position:relative!important;overflow:hidden!important}
-.bp-label{display:inline-block;max-width:100%;white-space:nowrap}
-.bp-track{position:absolute;left:0;right:0;bottom:0;height:3px;overflow:hidden;border-radius:2px;background:rgba(128,128,128,.2)}
-.bp-fill{display:block;height:100%;width:0;background:currentColor;border-radius:2px;transition:width .3s ease}
-.bp-fill.bp-ind{width:38%;animation:bpInd 1.25s ease-in-out infinite}
-@keyframes bpInd{from{transform:translateX(-120%)}to{transform:translateX(300%)}}
-@media(prefers-reduced-motion:reduce){.bp-fill.bp-ind{animation:none;width:50%}}
+.bp-label{position:relative;z-index:3;display:inline-block;max-width:100%;white-space:nowrap}
+/* 2026-12-01（二轮）按钮整面真实进度：未完成部分=原色上叠白变浅（轨道），已完成部分=按钮原色（填充层），
+   0→100 从左到右单向推进（width 由 JS 按真实子任务写入，绝无循环动画）；结束后移除恢复原样。 */
+.bp-track{position:absolute;inset:0;z-index:1;border-radius:inherit;pointer-events:none}
+.bp-fill{position:absolute;left:0;top:0;bottom:0;z-index:2;width:0;border-radius:inherit;transition:width .3s ease;pointer-events:none}
 
 /* ── 诊断进度：步骤逐条出现动画 + AI 流式打字机区（2026-12-01；内容全部来自真实事件/真实模型输出） ── */
 .pg-step.pg-new{animation:pgStepIn .28s ease-out both}

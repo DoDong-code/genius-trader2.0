@@ -390,8 +390,13 @@
 
   // opts.navOnly = true：只拉今日官方净值，不回落去强拉估值（刷新按钮专用）。
   // 估值刷新改由「切换数据源」触发，避免点一次刷新就对全部持仓并发打第三方。
+  // opts.onProgress（2026-12-01 二轮，additive）：刷新按钮真实进度回调——
+  // 每只基金真实结算（成功/失败/兜底完成）后触发 {done, total}，绝不虚构计数。
   function refreshTodayNav(opts) {
     var navOnly = !!(opts && opts.navOnly);
+    var onProgress = opts && typeof opts.onProgress === 'function' ? opts.onProgress : null;
+    var bpCount = { done: 0, total: 0 };
+    var report = function () { if (onProgress) onProgress({ done: bpCount.done, total: bpCount.total }); };
     var funds = currentAccountFunds();
     var stale = [];
     funds.forEach(function (f) {
@@ -403,9 +408,12 @@
       // 观测日志：控制台可见「补检已发生且已收敛」，用于区分“没检查”与“检查后零请求”两种情况
       console.log('[TodayNav] 补检完成：当前账户最新交易日净值均已确认，零请求');
       markEstimatesRefreshed();
+      report(); // total=0：本阶段无待补基金（按钮进度按已完成处理）
       return Promise.resolve();
     }
     console.log('[TodayNav] 补检：' + stale.length + ' 只基金待补（' + stale.slice(0, 8).join(', ') + (stale.length > 8 ? ' …' : '') + '）');
+    bpCount.total = stale.length;
+    report();
     var currentSource = preferredEstimateSource();
     var queue = stale.slice();
     var batchSize = MAX_CONCURRENT;
@@ -441,6 +449,12 @@
             }
             return refreshEstimateOnly(code).then(function () { return { code: code, nav: false }; })
               .catch(function () { return { code: code, nav: false, error: true }; });
+          })
+          .then(function (settled) {
+            // 真实进度：无论成功/失败/待兜底，该基金本阶段已结算
+            bpCount.done += 1;
+            report();
+            return settled;
           });
       }));
     }
@@ -452,7 +466,7 @@
 
     return drain()
       .catch(function () { /* 整体兜底：不影响后续渲染 */ })
-      .then(function () { return deepFallback(missing, !!(opts && opts.deep)); })
+      .then(function () { return deepFallback(missing, !!(opts && opts.deep), bpCount, report); })
       .then(function () {
         // 关键：净值写入 fundStore 后必须立即重绘列表行。
         // 旧代码这里走 scan(false, true)（estimateOnly=true），hydrateRow 会因为
@@ -488,12 +502,19 @@
     }).catch(function () { return false; });
   }
 
-  function deepFallback(codes, enabled) {
+  // count/report（2026-12-01 二轮，additive）：兜底基金并入刷新按钮真实进度计数
+  function deepFallback(codes, enabled, count, report) {
     if (!enabled || !codes.length) return Promise.resolve();
     var queue = codes.filter(function (code) { return !navDeepDone[navDeepKey(code)]; });
+    if (count && report && queue.length) { count.total += queue.length; report(); }
     function drainDeep() {
       if (!queue.length) return Promise.resolve();
-      return Promise.all(queue.splice(0, MAX_CONCURRENT).map(applySnapshotNav)).then(drainDeep);
+      return Promise.all(queue.splice(0, MAX_CONCURRENT).map(function (code) {
+        return applySnapshotNav(code).then(function (r) {
+          if (count && report) { count.done += 1; report(); }
+          return r;
+        });
+      })).then(drainDeep);
     }
     return drainDeep();
   }

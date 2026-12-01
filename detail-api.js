@@ -562,7 +562,7 @@
         const anyRunning = Boolean(states && (states.nav || states.holdings));
         if (window.btnProgress) {
           if (states && states[record]) {
-            window.btnProgress.start(recordRefreshBtn, '更新中…', null);
+            window.btnProgress.start(recordRefreshBtn, '更新中…', 0);
           } else {
             if (window.btnProgress.isActive(recordRefreshBtn)) window.btnProgress.stop(recordRefreshBtn);
             recordRefreshBtn.textContent = record === 'nav' ? '更新净值' : '更新持仓';
@@ -606,13 +606,29 @@
         const states = backdrop._recordRefreshStates || (backdrop._recordRefreshStates = { nav: false, holdings: false });
         if (states.nav || states.holdings) return;
         states[record] = true;
-        if (window.btnProgress) window.btnProgress.start(recordRefreshBtn, '更新中…', null);
+        // 2026-12-01（二轮）：真实进度——请求携带 jobId，服务端按真实节点写进度
+        // （拉取档案 → 读取历史 → 读取持仓 → 获取估值），前端轮询换算 0-100。
+        const bpJobId = 'bp-fund-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+        if (window.btnProgress) {
+          window.btnProgress.start(recordRefreshBtn, '更新中…', 0);
+          window.btnProgress.poll(
+            recordRefreshBtn,
+            `${getApiBase()}/api/task-progress?jobId=${encodeURIComponent(bpJobId)}`,
+            snap => {
+              if (snap.status === 'success') return 100;
+              const done = (snap.steps || []).filter(s => s.status === 'done').length;
+              return Math.min(95, done * 25);
+            }
+          );
+        }
         else { recordRefreshBtn.disabled = true; recordRefreshBtn.textContent = '更新中…'; }
+        let bpOk = false;
         try {
-          const response = await fetch(`${getApiBase()}/api/fund/${fund.code}?refresh=1`);
+          const response = await fetch(`${getApiBase()}/api/fund/${fund.code}?refresh=1&jobId=${encodeURIComponent(bpJobId)}`);
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           const payload = await response.json();
           if (!payload || !payload.success) throw new Error('数据源刷新失败');
+          bpOk = true;
           if (Array.isArray(payload.history) && payload.history.length) {
             backdrop._applyExplorerHistory(payload.history);
           }
@@ -645,7 +661,13 @@
         } finally {
           states[record] = false;
           // 结束时按「当前激活 Tab」恢复按钮（期间用户可能已切 Tab，进度状态互不残留）
-          if (window.btnProgress && window.btnProgress.isActive(recordRefreshBtn)) window.btnProgress.stop(recordRefreshBtn);
+          if (window.btnProgress && window.btnProgress.isActive(recordRefreshBtn)) {
+            if (bpOk) {
+              window.btnProgress.setPct(recordRefreshBtn, 100);
+              await new Promise(r => setTimeout(r, 350)); // 让 100% 填充可见
+            }
+            window.btnProgress.stop(recordRefreshBtn); // stop 内部会终止尚未完成的轮询
+          }
           const currentRecord = backdrop._activeRecord === 'holdings' ? 'holdings' : 'nav';
           recordRefreshBtn.textContent = currentRecord === 'nav' ? '更新净值' : '更新持仓';
           recordRefreshBtn.disabled = false;

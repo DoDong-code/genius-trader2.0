@@ -126,3 +126,35 @@ test('AI 流式缓冲：诊断结束后快照不再携带 streamText（省流量
   const snap3 = prog.getProgressSnapshot('job-stream3');
   assert.equal(snap3.streamText, undefined, '超限全文必须被拒绝');
 });
+
+// ── 2026-12-01（二轮）：按钮任务复用同一 job store（自定义步骤定义，additive） ──
+
+test('createProgressJob：自定义步骤定义（按钮任务）+ label 透出快照', () => {
+  prog.createProgressJob('job-btn', { label: '同步持仓' }, [
+    { key: 'fetch', title: '拉取第三方持仓' },
+    { key: 'persist', title: '写入账户持仓' },
+    { key: 'touch', title: '更新同步状态' }
+  ]);
+  const snap = prog.getProgressSnapshot('job-btn');
+  assert.equal(snap.label, '同步持仓');
+  assert.equal(snap.totalCount, 3, '按钮任务按自定义步骤计数，不走 AI 6 步');
+  assert.deepEqual(snap.steps.map(s => s.key), ['fetch', 'persist', 'touch']);
+  // 真实计数：逐账户写入（updateCountProgress 与 fundProgress 同一存储结构）
+  prog.updateCountProgress('job-btn', { type: 'init', total: 2 });
+  prog.updateCountProgress('job-btn', { type: 'fund-done' });
+  prog.setStepDone('job-btn', 'fetch');
+  prog.setStepDone('job-btn', 'persist');
+  prog.setStepDone('job-btn', 'touch');
+  prog.finishJob('job-btn', 'success');
+  const done = prog.getProgressSnapshot('job-btn');
+  assert.equal(done.pct, 100, '全部真实步骤完成后百分比才为 100');
+  assert.equal(done.fundProgress.done, 1);
+  assert.equal(done.fundProgress.total, 2);
+});
+
+test('createProgressJob：不传自定义步骤时保持 AI 默认 6 步（旧调用方不受影响）', () => {
+  prog.createProgressJob('job-default-steps', {});
+  const snap = prog.getProgressSnapshot('job-default-steps');
+  assert.equal(snap.totalCount, 6);
+  assert.equal(snap.label, '');
+});

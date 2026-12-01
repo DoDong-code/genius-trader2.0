@@ -522,7 +522,10 @@
     return `
       <div class="ai-summary-modules">
         <div class="asm-strategy">
-          <span class="asm-eyebrow">今日整体策略</span>
+          <div class="asm-strategy-head" role="button" aria-expanded="false" title="点击展开/收起策略详情">
+            <span class="asm-eyebrow">今日整体策略</span>
+            <span class="asm-strategy-arrow">▾</span>
+          </div>
           <p class="asm-strategy-text">${esc(strategy)}</p>
         </div>
         <div class="asm-section">
@@ -1062,7 +1065,6 @@
               </div>
             </div>
             ${renderThinkingPanelHtml()}
-            ${renderProgressPanelHtml()}
             ${window.lastAIUserQuestion ? `
               <div style="background: rgba(22, 100, 255, 0.03); border: 1px dashed rgba(22, 100, 255, 0.25); padding: 10px 14px; border-radius: 8px; font-size: 12.5px; color: #1764ff; display: flex; justify-content: space-between; align-items: center;">
                 <div style="line-height: 1.4;">
@@ -1370,10 +1372,13 @@
   // 「生成」按钮会 await 它——按钮保持「生成中…」直到数据真正算好，之后 120 分钟内复制即时完成。
   // 进行中的预热 Promise 会被复制入口复用（用户在预热期间点复制不会触发双重计算）。
   let analysisExportPrewarmPromise = null;
-  function prewarmAnalysisExportCache(accountName) {
+  // jobId（可选，2026-12-01 二轮）：携带时服务端按真实步骤注册进度任务（/api/task-progress
+  // 轮询源），「生成」按钮据此外显 0→100 真实进度；不传时行为与旧版完全一致。
+  function prewarmAnalysisExportCache(accountName, jobId) {
     if (!accountName) return Promise.resolve(false);
     const p = providerApi(
-      `/api/portfolio/analysis-export?account=${encodeURIComponent(accountName)}&compact=1`,
+      `/api/portfolio/analysis-export?account=${encodeURIComponent(accountName)}&compact=1`
+        + (jobId ? `&jobId=${encodeURIComponent(jobId)}` : ''),
       { timeout: 120000 }
     ).then(res => {
       if (analysisExportPrewarmPromise === p) analysisExportPrewarmPromise = null;
@@ -1782,7 +1787,10 @@
 
   // ── 按钮内部进度条（2026-12-01：5 个按钮统一「原按钮内置进度条」交互）──
   // 供本文件 / status-clock.js（刷新净值）/ detail-api.js（更新净值/持仓）共用（三者加载顺序 app-refactor 在前）。
-  // pct 必须来自真实可数子任务；无真实百分比时传 null → 动态加载条（禁伪造百分比）。
+  // 2026-12-01（二轮）：废弃循环加载条——pct 一律来自真实可数子任务（服务端真实步骤 /
+  // 真实计数），从 0 → 100 单向推进，绝不到达 100 除非任务真实完成。
+  // 视觉（用户截图定版）：按钮内整面填充——未完成部分 = 原色上叠白变浅（轨道），
+  // 已完成部分 = 按钮原色（填充层），0→100 从左到右推进；结束后 stop 恢复原样（原色恢复）。
   // start 记录原 innerHTML，stop 时原样恢复（含原文案），成功/失败都必须调用 stop。
   window.btnProgress = {
     start(btn, label, pct) {
@@ -1792,22 +1800,79 @@
       btn.classList.add('bp-active');
       btn.disabled = true;
       btn.setAttribute('aria-busy', 'true');
-      const fill = (pct == null)
-        ? '<span class="bp-fill bp-ind"></span>'
-        : '<span class="bp-fill" style="width:' + Math.max(0, Math.min(100, pct)) + '%"></span>';
-      btn.innerHTML = '<span class="bp-label">' + esc(label) + '</span><span class="bp-track">' + fill + '</span>';
+      // 捕获按钮原色作为填充层颜色；透明底按钮回退为中性灰填充。
+      // 轨道叠加色按原色亮度自适应：深色按钮叠白、浅色按钮叠灰，保证未完成部分可辨。
+      let fillColor = '';
+      let trackBg = 'rgba(0,0,0,.08)';
+      try {
+        const bg = (getComputedStyle(btn).backgroundColor || '').trim();
+        const m = bg.match(/^rgba?\(([^)]+)\)$/);
+        if (m) {
+          const parts = m[1].split(',').map(s => parseFloat(s));
+          const alpha = parts.length === 4 ? parts[3] : 1;
+          if (alpha > 0) {
+            fillColor = bg;
+            const bright = (parts[0] + parts[1] + parts[2]) / 3;
+            trackBg = bright < 200 ? 'rgba(255,255,255,.5)' : 'rgba(0,0,0,.08)';
+          }
+        }
+      } catch (e) { /* 保持回退值 */ }
+      const fillBg = fillColor || 'rgba(0,0,0,.14)';
+      const w = Math.max(0, Math.min(100, pct == null ? 0 : pct));
+      btn.innerHTML = '<span class="bp-label">' + esc(label) + '</span>'
+        + '<span class="bp-track" style="background:' + trackBg + '"></span>'
+        + '<span class="bp-fill" style="width:' + w + '%;background:' + fillBg + '"></span>';
     },
     setPct(btn, pct) {
       if (!btn || btn.dataset.bpActive !== '1') return;
       const fill = btn.querySelector('.bp-fill');
-      if (fill) {
-        fill.classList.remove('bp-ind');
-        fill.style.width = Math.max(0, Math.min(100, pct)) + '%';
-      }
+      if (fill) fill.style.width = Math.max(0, Math.min(100, pct)) + '%';
     },
     isActive(btn) { return Boolean(btn) && btn.dataset.bpActive === '1'; },
+    // 轮询服务端真实进度快照（/api/task-progress，与 AI 诊断同一 job store）。
+    // mapPct(snapshot) → 0-100（由调用方按真实步骤/真实计数换算，绝不伪造）。
+    // 返回 Promise<'success'|'failed'|'gone'|'stopped'>；stop() 会终止轮询。
+    poll(btn, url, mapPct) {
+      if (!btn) return Promise.resolve('stopped');
+      const state = { timer: null, done: false };
+      btn.__bpPoll = state;
+      return new Promise(resolve => {
+        const finish = result => {
+          if (state.done) return;
+          state.done = true;
+          if (state.timer) clearTimeout(state.timer);
+          if (btn.__bpPoll === state) delete btn.__bpPoll;
+          resolve(result);
+        };
+        state.finish = finish;
+        let missed = 0; // 404 次数：任务尚未注册（服务端还没开始）或已过期
+        const tick = async () => {
+          if (state.done || btn.dataset.bpActive !== '1') return finish('stopped');
+          try {
+            const res = await fetch(url, { cache: 'no-store' });
+            const snap = res.ok ? await res.json().catch(() => null) : null;
+            if (state.done) return;
+            if (snap && snap.success) {
+              missed = 0;
+              const pct = mapPct ? mapPct(snap) : null;
+              if (pct != null) window.btnProgress.setPct(btn, pct);
+              if (snap.status === 'success') return finish('success');
+              if (snap.status === 'failed') return finish('failed');
+            } else {
+              missed += 1;
+              if (missed > 30) return finish('gone'); // ~20s 内服务端仍未注册任务
+            }
+          } catch (e) { /* 网络抖动继续轮询 */ }
+          if (state.done) return;
+          state.timer = setTimeout(tick, 700);
+        };
+        tick();
+      });
+    },
     stop(btn) {
       if (!btn || btn.dataset.bpActive !== '1') return;
+      const poll = btn.__bpPoll;
+      if (poll && poll.finish) poll.finish('stopped');
       delete btn.dataset.bpActive;
       btn.classList.remove('bp-active');
       btn.removeAttribute('aria-busy');
@@ -1828,6 +1893,27 @@
     const overwriteBtn = document.querySelector('#' + prefix + '-overwrite-btn');
     // 进度条只显示在被点击的按钮内部（同步持仓 / 覆盖重导），另一按钮仅置灰防重
     const progressBtn = overwrite ? overwriteBtn : importBtn;
+    // 2026-12-01（二轮）：真实进度——body 携带 jobId，服务端按真实节点写进度
+    // （拉取第三方持仓 → 逐账户写入 → 更新同步状态），前端轮询换算 0-100。
+    const bpJobId = 'bp-sync-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+    const pollDone = (window.btnProgress && progressBtn)
+      ? window.btnProgress.poll(
+          progressBtn,
+          (window.FUND_API_BASE || window.location.origin) + '/api/task-progress?jobId=' + encodeURIComponent(bpJobId),
+          snap => {
+            if (snap.status === 'success') return 100;
+            const steps = {};
+            (snap.steps || []).forEach(s => { steps[s.key] = s.status; });
+            const cnt = snap.fundProgress || { done: 0, total: 0 };
+            if (steps.touch === 'done') return 95;
+            if (steps.persist === 'done') return 90;
+            if (steps.persist === 'running') return 60 + 30 * (cnt.total > 0 ? cnt.done / cnt.total : 0);
+            if (steps.fetch === 'done') return 60;
+            if (steps.fetch === 'running') return 5;
+            return 2;
+          }
+        )
+      : Promise.resolve('stopped');
     const setBusy = busy => {
       [importBtn, overwriteBtn].forEach(btn => {
         if (!btn) return;
@@ -1836,7 +1922,7 @@
         btn.style.cursor = busy ? 'not-allowed' : '';
       });
       if (window.btnProgress) {
-        if (busy && progressBtn) window.btnProgress.start(progressBtn, '同步中…', null);
+        if (busy && progressBtn) window.btnProgress.start(progressBtn, '同步中…', 0);
         if (!busy) [importBtn, overwriteBtn].forEach(btn => window.btnProgress.stop(btn));
       } else {
         // 兜底（helper 缺失时保持原行为不破坏）
@@ -1856,9 +1942,10 @@
     return providerApi(`/api/provider/${sourceName}/import`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ overwrite: Boolean(overwrite) }),
+      body: JSON.stringify({ overwrite: Boolean(overwrite), jobId: bpJobId }),
       timeout: 90000
     }).then(async data => {
+      await pollDone.catch(() => {}).then(() => new Promise(r => setTimeout(r, 350))); // 让 100% 填充可见
       setBusy(false);
       const accountCount = (data.accounts || []).length;
       const fundCount = (data.accounts || []).reduce((sum, a) => sum + (a.funds || []).length, 0);
@@ -2777,6 +2864,7 @@
   function resetThinking() {
     window.aiThinkingSteps = [];
     window.aiThinkingExpanded = true;
+    window.aiPanelClosed = false; // 新一轮思考：若上一轮被用户关闭，自动恢复显示
     renderThinkingPanelDom();
   }
 
@@ -2821,9 +2909,17 @@
   }
 
   function renderThinkingPanelHtml() {
+    // 2026-12-01（三轮合并）：原「思考过程」（前置刷新步骤）与「诊断进度 · model」（6 步
+    // 真实进度）是上下两个并列面板，视觉割裂。现合并为单一「思考过程」模块：
+    // - 头部右侧 = 真实状态（诊断成功/失败/进行中 · 已耗时 N 秒）+ 折叠切换 + 关闭按钮；
+    // - 正文 = 进度条（诊断链路时）+ 前置思考步骤 + 6 步真实进度 + AI 流式输出 + 失败重试提示；
+    // - 可折叠（window.aiThinkingExpanded）、可关闭（window.aiPanelClosed，新一轮自动恢复）。
+    if (window.aiPanelClosed) return '';
     const steps = Array.isArray(window.aiThinkingSteps) ? window.aiThinkingSteps : [];
-    if (!steps.length) return '';
-    const items = steps.map(s => `
+    const pst = window.aiProgressState;
+    if (!steps.length && !pst) return '';
+
+    const thinkItems = steps.map(s => `
       <div class="think-step">
         <div class="think-step-head">
           <span class="think-dot ${esc(s.status || 'done')}"></span>
@@ -2832,25 +2928,98 @@
         </div>
         ${s.detail ? `<div class="think-step-detail">${esc(s.detail)}</div>` : ''}
       </div>`).join('');
-    return `
-      <div id="ai-thinking-panel" class="think-panel">
-        <div class="think-header" id="ai-thinking-toggle">
-          <span class="think-title">思考过程</span>
-          <span class="think-toggle">${window.aiThinkingExpanded ? '收起 ▾' : '展开 ▸'}</span>
+
+    let progressHtml = '';
+    if (pst) {
+      const total = pst.steps.length;
+      const doneCount = pst.steps.filter(s => s.status === 'done').length;
+      const pct = pst.status === 'success' ? 100 : Math.round((doneCount / total) * 100);
+      const elapsedSec = Math.max(0, Math.round((Date.now() - pst.startedAt) / 1000));
+      const progItems = pst.steps.map(s => {
+        let detail = s.detail || '';
+        // AI 等待阶段：只追加真实等待耗时，绝不伪造「模型已完成多少分析」
+        if (s.key === 'ai' && s.status === 'running' && detail) {
+          detail = `${detail}（已等待 ${elapsedSec} 秒）`;
+        }
+        // 刚脱离等待的步骤（1.2s 窗口）带出现动画：逐条浮现的节奏
+        const fresh = s.appearedAt && (Date.now() - s.appearedAt) < 1200;
+        return `
+          <div class="pg-step pg-step-${esc(s.status)}${fresh ? ' pg-new' : ''}">
+            <div class="pg-step-head">
+              <span class="pg-dot ${esc(s.status)}"></span>
+              <span class="pg-step-title">${esc(s.title)}</span>
+              <span class="pg-step-status">${AI_PROGRESS_STATUS_LABEL[s.status] || ''}</span>
+            </div>
+            ${detail ? `<div class="pg-step-detail">${esc(detail)}</div>` : ''}
+          </div>`;
+      }).join('');
+      // AI 流式生成区：有真实增量文本时显示（DeepSeek 打字机；诊断结束后保留供查看）
+      // 初始内容直接内嵌已播放部分：面板被模板注入/outerHTML 重建时文本不丢失
+      const _shownLen = Math.min(window.__aiStreamShown || 0, (pst.streamText || '').length);
+      const _streamPreview = _shownLen > 0 ? esc((pst.streamText || '').slice(Math.max(0, _shownLen - 1800), _shownLen)) : '';
+      const streamHtml = pst.streamText ? `
+        <div class="pg-stream">
+          <div class="pg-stream-label">AI 实时生成输出（真实模型返回，逐字播放）</div>
+          <pre id="pg-stream-text" class="pg-stream-text">${_streamPreview}</pre>
         </div>
-        ${window.aiThinkingExpanded ? `<div class="think-body">${items}</div>` : ''}
+      ` : '';
+      progressHtml = `
+        <div class="pg-bar-row">
+          <div class="pg-bar"><div class="pg-bar-fill" style="width:${pct}%"></div></div>
+          <span class="pg-count">${doneCount}/${total} 步</span>
+        </div>
+        <div class="pg-steps">${progItems}</div>
+        ${streamHtml}
+        ${pst.status === 'failed' ? '<div class="pg-retry-hint">已完成的数据获取记录保留在上方，点击「诊断」按钮可重试。</div>' : ''}
+      `;
+    }
+
+    const statusText = pst ? (
+      pst.status === 'success' ? `诊断成功 · 已耗时 ${Math.max(0, Math.round((Date.now() - pst.startedAt) / 1000))} 秒`
+        : pst.status === 'failed' ? `诊断失败 · 已耗时 ${Math.max(0, Math.round((Date.now() - pst.startedAt) / 1000))} 秒`
+        : `进行中 · 已耗时 ${Math.max(0, Math.round((Date.now() - pst.startedAt) / 1000))} 秒`
+    ) : '';
+
+    return `
+      <div id="ai-thinking-panel" class="think-panel pg-panel">
+        <div class="think-header" id="ai-thinking-toggle">
+          <span class="think-title">思考过程${pst && pst.model ? ` · ${esc(pst.model)}` : ''}</span>
+          <span class="think-header-right">
+            ${statusText ? `<span class="pg-status pg-status-${esc(pst.status)}">${statusText}</span>` : ''}
+            <span class="think-toggle">${window.aiThinkingExpanded ? '收起 ▾' : '展开 ▸'}</span>
+            <span class="think-close" id="ai-panel-close" role="button" aria-label="关闭思考过程面板" title="关闭">×</span>
+          </span>
+        </div>
+        ${window.aiThinkingExpanded ? `<div class="think-body">${thinkItems}${progressHtml}</div>` : ''}
       </div>`;
   }
 
-  // 若面板已在 DOM 中则原地刷新（分析视图下实时可见；其他视图仅更新状态，切回时由 analysis() 渲染）
+  // 统一渲染入口（合并后面板）：面板已在 DOM 中则原地刷新；不存在时主动插入到
+  // 提问按钮容器之后（分析视图下点击即见，不依赖视图重渲染）。
   function renderThinkingPanelDom() {
-    const panel = document.querySelector('#ai-thinking-panel');
-    if (!panel) return;
+    let panel = document.querySelector('#ai-thinking-panel');
     const html = renderThinkingPanelHtml();
-    if (html) {
-      panel.outerHTML = html;
+    if (!html) {
+      if (panel) panel.remove();
+      return;
+    }
+    if (!panel) {
+      const anchor = document.querySelector('.ai-ask-actions');
+      if (anchor && anchor.parentElement) {
+        anchor.insertAdjacentHTML('afterend', html);
+      } else {
+        return;
+      }
     } else {
-      panel.remove();
+      panel.outerHTML = html;
+    }
+    // 面板被 outerHTML 重建后立即回填打字机已播放内容（避免流式文本闪烁清空）
+    const st = window.aiProgressState;
+    const el = document.querySelector('#pg-stream-text');
+    if (st && st.streamText && el) {
+      const shown = Math.min(window.__aiStreamShown || 0, st.streamText.length);
+      el.textContent = st.streamText.slice(Math.max(0, shown - 1800), shown);
+      el.scrollTop = el.scrollHeight;
     }
   }
 
@@ -2874,6 +3043,7 @@
     // 新诊断：重置流式打字机状态（上一轮的已显示长度/定时器全部清掉）
     stopStreamTypewriter();
     window.__aiStreamShown = 0;
+    window.aiPanelClosed = false; // 新诊断开始：若上一轮面板被用户关闭，自动恢复显示
     window.aiProgressState = {
       jobId: String(jobId),
       provider: provider || '',
@@ -2948,86 +3118,11 @@
     }
   }
 
-  function renderProgressPanelHtml() {
-    const st = window.aiProgressState;
-    if (!st) return '';
-    const total = st.steps.length;
-    const doneCount = st.steps.filter(s => s.status === 'done').length;
-    // 百分比只按真实完成步骤计算；仅诊断成功（全部步骤完成）时为 100%
-    const pct = st.status === 'success' ? 100 : Math.round((doneCount / total) * 100);
-    const elapsedSec = Math.max(0, Math.round((Date.now() - st.startedAt) / 1000));
-    const items = st.steps.map(s => {
-      let detail = s.detail || '';
-      // AI 等待阶段：只追加真实等待耗时，绝不伪造「模型已完成多少分析」
-      if (s.key === 'ai' && s.status === 'running' && detail) {
-        detail = `${detail}（已等待 ${elapsedSec} 秒）`;
-      }
-      // 刚脱离等待的步骤（1.2s 窗口）带出现动画：逐条浮现的节奏
-      const fresh = s.appearedAt && (Date.now() - s.appearedAt) < 1200;
-      return `
-        <div class="pg-step pg-step-${esc(s.status)}${fresh ? ' pg-new' : ''}">
-          <div class="pg-step-head">
-            <span class="pg-dot ${esc(s.status)}"></span>
-            <span class="pg-step-title">${esc(s.title)}</span>
-            <span class="pg-step-status">${AI_PROGRESS_STATUS_LABEL[s.status] || ''}</span>
-          </div>
-          ${detail ? `<div class="pg-step-detail">${esc(detail)}</div>` : ''}
-        </div>`;
-    }).join('');
-    // AI 流式生成区：有真实增量文本时显示（DeepSeek 打字机；诊断结束后保留供查看）
-    // 初始内容直接内嵌已播放部分：面板被模板注入/outerHTML 重建时文本不丢失
-    const _shownLen = Math.min(window.__aiStreamShown || 0, (st.streamText || '').length);
-    const _streamPreview = _shownLen > 0 ? esc((st.streamText || '').slice(Math.max(0, _shownLen - 1800), _shownLen)) : '';
-    const streamHtml = st.streamText ? `
-      <div class="pg-stream">
-        <div class="pg-stream-label">AI 实时生成输出（真实模型返回，逐字播放）</div>
-        <pre id="pg-stream-text" class="pg-stream-text">${_streamPreview}</pre>
-      </div>
-    ` : '';
-    const statusText = st.status === 'success' ? '诊断成功' : (st.status === 'failed' ? '诊断失败' : '诊断进行中');
-    return `
-      <div id="ai-progress-panel" class="think-panel pg-panel">
-        <div class="think-header">
-          <span class="think-title">诊断进度${st.model ? ` · ${esc(st.model)}` : ''}</span>
-          <span class="pg-status pg-status-${esc(st.status)}">${statusText} · 已耗时 ${elapsedSec} 秒</span>
-        </div>
-        <div class="pg-bar-row">
-          <div class="pg-bar"><div class="pg-bar-fill" style="width:${pct}%"></div></div>
-          <span class="pg-count">${doneCount}/${total} 步</span>
-        </div>
-        <div class="pg-steps">${items}</div>
-        ${streamHtml}
-        ${st.status === 'failed' ? '<div class="pg-retry-hint">已完成的数据获取记录保留在上方，点击「诊断」按钮可重试。</div>' : ''}
-      </div>`;
-  }
-
+  // 2026-12-01（三轮合并）：诊断进度已并入「思考过程」单一模块（renderThinkingPanelHtml）。
+  // 保留 renderProgressPanelDom 为兼容别名——诊断链路多处调用点无需改动；
+  // 原 renderProgressPanelHtml / #ai-progress-panel 独立面板已删除。
   function renderProgressPanelDom() {
-    let panel = document.querySelector('#ai-progress-panel');
-    const html = renderProgressPanelHtml();
-    if (!html) {
-      if (panel) panel.remove();
-      return;
-    }
-    if (!panel) {
-      // 修复（2026-12-01）：视图未重渲染时面板不在 DOM——点击诊断后立即插入到
-      // 提问按钮容器之后（与分析视图模板注入位置一致），保证点击即见实时进度。
-      const anchor = document.querySelector('.ai-ask-actions');
-      if (anchor && anchor.parentElement) {
-        anchor.insertAdjacentHTML('afterend', html);
-      } else {
-        return;
-      }
-    } else {
-      panel.outerHTML = html;
-    }
-    // 面板被 outerHTML 重建后立即回填打字机已播放内容（避免流式文本闪烁清空）
-    const st = window.aiProgressState;
-    const el = document.querySelector('#pg-stream-text');
-    if (st && st.streamText && el) {
-      const shown = Math.min(window.__aiStreamShown || 0, st.streamText.length);
-      el.textContent = st.streamText.slice(Math.max(0, shown - 1800), shown);
-      el.scrollTop = el.scrollHeight;
-    }
+    renderThinkingPanelDom();
   }
 
   function stopAiProgressPolling() {
@@ -3353,11 +3448,30 @@
       clickedDetails.addEventListener('toggle', positionBubble, { once: true });
     }
 
+    // 思考过程面板：关闭（×）——先于折叠判断，避免点关闭时同时触发折叠
+    if (e.target.closest('#ai-panel-close')) {
+      window.aiPanelClosed = true;
+      renderThinkingPanelDom();
+      return;
+    }
+
     // 思考过程面板：展开 / 折叠
     const thinkToggle = e.target.closest('#ai-thinking-toggle');
     if (thinkToggle) {
       window.aiThinkingExpanded = !window.aiThinkingExpanded;
       renderThinkingPanelDom();
+      return;
+    }
+
+    // 今日整体策略：默认折叠，点击头部展开/收起策略详情
+    // （纯 DOM class 切换：分析页与持仓页「今日操作建议」两处共用同一结构，无需重渲染）
+    const strategyHead = e.target.closest('.asm-strategy-head');
+    if (strategyHead) {
+      const box = strategyHead.closest('.asm-strategy');
+      if (box) {
+        box.classList.toggle('asm-strategy-open');
+        strategyHead.setAttribute('aria-expanded', box.classList.contains('asm-strategy-open') ? 'true' : 'false');
+      }
       return;
     }
 
@@ -3571,8 +3685,26 @@
     const externalGenBtn = e.target.closest('#external-gen-btn');
     if (externalGenBtn) {
       if (externalGenBtn.disabled || window.btnProgress.isActive(externalGenBtn)) return;
-      // 真实进度：子任务①只读 Token 生成 → 50%；子任务②分析数据预热 → 100%
-      window.btnProgress.start(externalGenBtn, '生成中…', null);
+      // 2026-12-01（二轮）：真实进度 0→100——子任务①只读 Token 生成（客户端真实节点）；
+      // 子任务②分析数据预热走服务端进度任务（读取持仓 → 逐基金增强真实计数 → 生成导出）。
+      const genJobId = 'bp-gen-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      window.btnProgress.start(externalGenBtn, '生成中…', 0);
+      const genPollDone = window.btnProgress.poll(
+        externalGenBtn,
+        (window.FUND_API_BASE || window.location.origin) + '/api/task-progress?jobId=' + encodeURIComponent(genJobId),
+        snap => {
+          if (snap.status === 'success') return 100;
+          const steps = {};
+          (snap.steps || []).forEach(s => { steps[s.key] = s.status; });
+          const cnt = snap.fundProgress || { done: 0, total: 0 };
+          if (steps.export === 'done') return 98;
+          if (steps.export === 'running') return 92;
+          if (steps.enrich === 'done') return 90;
+          if (steps.enrich === 'running') return 10 + 80 * (cnt.total > 0 ? cnt.done / cnt.total : 0);
+          if (steps.holdings === 'done') return 10;
+          return 2;
+        }
+      );
       // 2026-10-29 定版：「生成中」期间三按钮禁用（用户明确要求），点击瞬间即置禁用态，
       // 直到 Token + 数据预热全部完成（或失败）才恢复——防止生成期间点复制拿到半成品/旧数据。
       externalGenInProgress = true;
@@ -3581,6 +3713,7 @@
       // 上一版预热是后台 fire-and-forget，按钮提前恢复，用户点复制时缓存还没算好 → 仍走完整 90s 重算。
       // 现在按钮保持「生成中…」直到缓存就绪，之后 120 分钟内「复制JSON」即时完成。
       (async () => {
+        let prewarmStarted = false;
         try {
           const data = await providerApi('/api/external/token', { method: 'POST' });
           if (data && data.token) {
@@ -3588,7 +3721,7 @@
             localStorage.setItem('genius_external_token_created_at', String(Date.now()));
             applyExternalStatus();
             showToast('只读 Token 已生成，正在准备分析数据…', 'warning');
-            window.btnProgress.setPct(externalGenBtn, 50); // 真实子任务①完成
+            window.btnProgress.setPct(externalGenBtn, 10); // 真实子任务①完成（Token 已生成）
             const st0 = window.portfolioState;
             const activeName0 = st0 && typeof st0.getActive === 'function' ? st0.getActive() : null;
             if (activeName0) {
@@ -3596,8 +3729,9 @@
               // 120 分钟内已有缓存时点「生成」直接提示就绪、跳过重算（用户实测「秒生成」
               // 实为未刷新，复制拿到旧缓存）。现在总是重新预热并覆盖缓存，按钮保持
               // 「生成中…」直到新数据算好；只有「复制」才走缓存秒回。
-              const warmed = await prewarmAnalysisExportCache(activeName0);
-              window.btnProgress.setPct(externalGenBtn, 100); // 真实子任务②完成
+              // 2026-12-01（二轮）：预热请求携带 jobId → 服务端真实步骤写进度，按钮 0→100。
+              prewarmStarted = true;
+              const warmed = await prewarmAnalysisExportCache(activeName0, genJobId);
               if (warmed) showToast('分析数据已刷新就绪：120 分钟内点「复制JSON」将即时完成');
               else showToast('Token 已生成，但分析数据刷新未完成（保留上次缓存，复制时可能为旧数据）', 'warning');
             } else {
@@ -3610,9 +3744,16 @@
           showToast('生成失败，请先登录账号', 'error');
         }
         // 生成结束（成功或失败）统一出口：解除守卫 → 恢复三按钮 → 刷新状态展示
+        if (prewarmStarted) {
+          const pollResult = await genPollDone.catch(() => 'stopped');
+          if (pollResult === 'success') {
+            window.btnProgress.setPct(externalGenBtn, 100);
+            await new Promise(r => setTimeout(r, 350)); // 让 100% 填充可见
+          }
+        }
         externalGenInProgress = false;
         setExternalActionButtonsEnabled(true);
-        window.btnProgress.stop(externalGenBtn);
+        window.btnProgress.stop(externalGenBtn); // stop 内部会终止尚未完成的轮询
       })();
       return;
     }

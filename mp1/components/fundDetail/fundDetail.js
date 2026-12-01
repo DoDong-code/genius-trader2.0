@@ -90,7 +90,9 @@ Component({
     // P3.19：手动更新按钮状态（仅历史净值 / 前十大持仓 Tab 可见）
     // 2026-12-01：更新净值 / 更新持仓独立进度状态（互不干扰）；_manualRefreshing 单飞守卫保留
     navRefreshing: false,
+    navRefreshPct: 0,        // 更新净值按钮内真实进度 0-100（服务端真实步骤换算）
     holdingsRefreshing: false,
+    holdingsRefreshPct: 0,   // 更新持仓按钮内真实进度 0-100
     todayChartFallback: false,
     dataStatusLabel: '',
 
@@ -135,6 +137,7 @@ Component({
     detached() {
       // 抽屉销毁 → 立即停止轮询，避免无限后台任务与请求风暴
       this._stopSync();
+      this._bpStopAll();
     }
   },
 
@@ -623,9 +626,54 @@ Component({
       this.setData({ activeTab: e.currentTarget.dataset.tab });
     },
 
+    // ── 按钮真实进度轮询（2026-12-01 二轮，与 Web btnProgress.poll / setting 页同一快照源）──
+    _bpPoll(jobId, pctKey, mapPct) {
+      return new Promise(resolve => {
+        this._bpTimers = this._bpTimers || {};
+        let missed = 0;
+        const stop = result => {
+          if (this._bpTimers[jobId]) { clearTimeout(this._bpTimers[jobId]); this._bpTimers[jobId] = null; }
+          resolve(result);
+        };
+        const tick = () => {
+          http.get(`/api/task-progress?jobId=${encodeURIComponent(jobId)}`, null, { silent: true })
+            .then(snap => {
+              if (snap && snap.success) {
+                missed = 0;
+                const pct = mapPct ? mapPct(snap) : null;
+                if (pct != null) this.setData({ [pctKey]: Math.max(0, Math.min(100, pct)) });
+                if (snap.status === 'success') return stop('success');
+                if (snap.status === 'failed') return stop('failed');
+              } else {
+                missed += 1;
+                if (missed > 30) return stop('gone');
+              }
+              this._bpTimers[jobId] = setTimeout(tick, 1000);
+            })
+            .catch(() => {
+              missed += 1;
+              if (missed > 30) return stop('gone');
+              this._bpTimers[jobId] = setTimeout(tick, 1000);
+            });
+        };
+        tick();
+      });
+    },
+    _bpStopPoll(jobId) {
+      if (this._bpTimers && this._bpTimers[jobId]) {
+        clearTimeout(this._bpTimers[jobId]);
+        this._bpTimers[jobId] = null;
+      }
+    },
+    _bpStopAll() {
+      if (!this._bpTimers) return;
+      Object.keys(this._bpTimers).forEach(id => this._bpStopPoll(id));
+    },
+
     // P3.19：手动更新 —— 历史净值 Tab 补全净值 / 前十大持仓 Tab 拉最新季度持仓。
     // 与网页端一致复用 /api/fund/:code?refresh=1（阻塞式 force 全量导入，非 fast 后台增量），
     // 完成后原地重渲染当前 Tab，并重取个股行情刷新「今日涨幅」。
+    // 2026-12-01（二轮）：请求携带 jobId，服务端按真实节点写进度，按钮内 0→100 单向推进。
     onRefreshTab() {
       if (this._manualRefreshing) return;
       const tab = this.data.activeTab;
@@ -634,8 +682,15 @@ Component({
       if (!code) return;
       this._manualRefreshing = true;
       const refreshingKey = tab === 'nav' ? 'navRefreshing' : 'holdingsRefreshing';
-      this.setData({ [refreshingKey]: true });
-      http.get(`/api/fund/${code}?refresh=1`, null, { silent: true, timeout: 90000 })
+      const pctKey = tab === 'nav' ? 'navRefreshPct' : 'holdingsRefreshPct';
+      const jobId = 'bp-fund-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      this.setData({ [refreshingKey]: true, [pctKey]: 0 });
+      const pollP = this._bpPoll(jobId, pctKey, snap => {
+        if (snap.status === 'success') return 100;
+        const done = (snap.steps || []).filter(s => s.status === 'done').length;
+        return Math.min(95, done * 25);
+      });
+      http.get(`/api/fund/${code}?refresh=1&jobId=${encodeURIComponent(jobId)}`, null, { silent: true, timeout: 90000 })
         .then(payload => {
           if (!payload || !payload.success) throw new Error('数据源刷新失败');
           const history = Array.isArray(payload.history) ? payload.history : [];
@@ -668,8 +723,14 @@ Component({
           wx.showToast({ title: (err && err.message) || '更新失败', icon: 'none' });
         })
         .then(() => {
-          this._manualRefreshing = false;
-          this.setData({ [refreshingKey]: false });
+          // 收尾：等轮询到终态（成功时让 100% 填充短暂可见）再恢复按钮
+          pollP
+            .catch(() => {})
+            .then(() => new Promise(r => setTimeout(r, 350)))
+            .then(() => {
+              this._manualRefreshing = false;
+              this.setData({ [refreshingKey]: false, [pctKey]: 0 });
+            });
         });
     },
 

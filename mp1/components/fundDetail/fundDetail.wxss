@@ -1013,33 +1013,38 @@ button::after {
   color: #86868b;
 }
 
-/* ── 更新净值/更新持仓：按钮内置进度条（2026-12-01；独立进度状态互不干扰） ── */
+/* ── 更新净值/更新持仓：按钮整面真实进度（2026-12-01 二轮，废弃循环动画）──
+   浅色胶囊按钮适配：未完成部分 = 品牌蓝极浅底（轨道），已完成部分 = 蓝色半透明填充，
+   0→100 从左到右单向推进（宽度由 JS 按服务端真实步骤写入）；结束后移除恢复原样。 */
 .ledger-refresh {
   position: relative;
   overflow: hidden;
 }
 .ledger-refresh.refreshing {
-  opacity: 0.5;
+  opacity: 1;
+}
+.bp-label {
+  position: relative;
+  z-index: 2;
 }
 .bp-track {
   position: absolute;
   left: 0;
+  top: 0;
   right: 0;
   bottom: 0;
-  height: 4rpx;
-  overflow: hidden;
-  border-radius: 2rpx;
-  background: rgba(128, 128, 128, 0.2);
+  background: rgba(22, 100, 255, 0.08);
+  border-radius: inherit;
+  pointer-events: none;
 }
 .bp-fill {
-  display: block;
-  height: 100%;
-  width: 38%;
-  background: #1764ff;
-  border-radius: 2rpx;
-  animation: bp-ind 1.25s ease-in-out infinite;
-}
-@keyframes bp-ind {
-  from { transform: translateX(-120%); }
-  to { transform: translateX(300%); }
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  background: rgba(22, 100, 255, 0.28);
+  border-radius: inherit;
+  transition: width 0.3s ease;
+  pointer-events: none;
 }

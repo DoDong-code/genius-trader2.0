@@ -31,13 +31,18 @@
       </button>
     </view>
 
-    <!-- 思考过程（深度思考样式，可展开折叠） -->
-    <view class="think-panel" wx:if="{{thinkingSteps.length > 0}}">
-      <view class="think-header" bindtap="onToggleThinking">
+    <!-- 思考过程（合并面板 2026-12-01 三轮：前置思考步骤 + 诊断真实进度 + AI 流式输出；
+         单一模块，可折叠、可关闭；新诊断自动恢复显示） -->
+    <view class="think-panel pg-panel" wx:if="{{(thinkingSteps.length > 0 || progressActive) && !panelClosed}}">
+      <view class="think-header">
         <view class="think-header-left">
           <text class="think-title">思考过程</text>
         </view>
-        <text class="think-toggle">{{thinkingExpanded ? '收起 ▾' : '展开 ▸'}}</text>
+        <view class="think-header-right">
+          <text class="pg-status pg-status-{{progressStatus}}" wx:if="{{progressActive}}">{{progressStatus === 'success' ? '诊断成功' : progressStatus === 'failed' ? '诊断失败' : '进行中'}} · 已耗时 {{progressElapsed}} 秒</text>
+          <text class="think-toggle" catchtap="onToggleThinking">{{thinkingExpanded ? '收起 ▾' : '展开 ▸'}}</text>
+          <text class="think-close" catchtap="onClosePanel">×</text>
+        </view>
       </view>
       <view class="think-body" wx:if="{{thinkingExpanded}}">
         <view class="think-step" wx:for="{{thinkingSteps}}" wx:key="index">
@@ -48,37 +53,30 @@
           </view>
           <text class="think-step-detail" wx:if="{{item.detail}}">{{item.detail}}</text>
         </view>
-      </view>
-    </view>
-
-    <!-- 诊断真实进度面板（2026-12-01）：步骤状态来自服务端真实任务节点，仅诊断期间轮询 -->
-    <view class="pg-panel" wx:if="{{progressActive}}">
-      <view class="pg-head">
-        <text class="pg-title">诊断进度</text>
-        <text class="pg-status pg-status-{{progressStatus}}">
-          {{progressStatus === 'success' ? '诊断成功' : progressStatus === 'failed' ? '诊断失败' : '诊断进行中'}} · 已耗时 {{progressElapsed}} 秒
-        </text>
-      </view>
-      <view class="pg-bar-row">
-        <view class="pg-bar"><view class="pg-bar-fill" style="width:{{progressPct}}%"></view></view>
-        <text class="pg-count">{{progressDone}}/{{progressTotal}} 步</text>
-      </view>
-      <view class="pg-steps">
-        <view class="pg-step pg-step-{{item.status}}" wx:for="{{progressSteps}}" wx:key="key">
-          <view class="pg-step-head">
-            <view class="pg-dot {{item.status}}"></view>
-            <text class="pg-step-title">{{item.title}}</text>
-            <text class="pg-step-status">{{item.status === 'pending' ? '等待中' : item.status === 'running' ? '进行中' : item.status === 'done' ? '已完成' : '失败'}}</text>
+        <!-- 诊断真实进度（服务端真实任务节点，仅诊断期间轮询） -->
+        <block wx:if="{{progressActive}}">
+          <view class="pg-bar-row">
+            <view class="pg-bar"><view class="pg-bar-fill" style="width:{{progressPct}}%"></view></view>
+            <text class="pg-count">{{progressDone}}/{{progressTotal}} 步</text>
           </view>
-          <text class="pg-step-detail" wx:if="{{item.detail}}">{{item.detail}}</text>
-        </view>
+          <view class="pg-steps">
+            <view class="pg-step pg-step-{{item.status}}" wx:for="{{progressSteps}}" wx:key="key">
+              <view class="pg-step-head">
+                <view class="pg-dot {{item.status}}"></view>
+                <text class="pg-step-title">{{item.title}}</text>
+                <text class="pg-step-status">{{item.status === 'pending' ? '等待中' : item.status === 'running' ? '进行中' : item.status === 'done' ? '已完成' : '失败'}}</text>
+              </view>
+              <text class="pg-step-detail" wx:if="{{item.detail}}">{{item.detail}}</text>
+            </view>
+          </view>
+          <!-- AI 流式打字机（真实模型增量输出，随轮询逐字增长；结束后保留） -->
+          <view class="pg-stream" wx:if="{{progressStreamText}}">
+            <text class="pg-stream-label">AI 实时生成输出（真实模型返回）</text>
+            <text class="pg-stream-text">{{progressStreamText}}</text>
+          </view>
+          <view class="pg-retry-hint" wx:if="{{progressStatus === 'failed'}}">已完成的数据获取记录保留在上方，点击「诊断」按钮可重试。</view>
+        </block>
       </view>
-      <!-- AI 流式打字机（真实模型增量输出，随轮询逐字增长；结束后保留） -->
-      <view class="pg-stream" wx:if="{{progressStreamText}}">
-        <text class="pg-stream-label">AI 实时生成输出（真实模型返回）</text>
-        <text class="pg-stream-text">{{progressStreamText}}</text>
-      </view>
-      <view class="pg-retry-hint" wx:if="{{progressStatus === 'failed'}}">已完成的数据获取记录保留在上方，点击「诊断」按钮可重试。</view>
     </view>
 
     <!-- Query restore/clear option -->
@@ -112,10 +110,13 @@
       </view>
 
       <block wx:if="{{summaryStructured}}">
-        <!-- 今日整体策略（顶部突出，一句话） -->
+        <!-- 今日整体策略（默认折叠，点击头部展开详情；2026-12-01 用户定版） -->
         <view class="asm-strategy" wx:if="{{summaryStructured.overallStrategy}}">
-          <text class="asm-eyebrow">今日整体策略</text>
-          <text class="asm-strategy-text">{{summaryStructured.overallStrategy}}</text>
+          <view class="asm-strategy-head" bindtap="onToggleStrategy">
+            <text class="asm-eyebrow">今日整体策略</text>
+            <text class="asm-strategy-arrow {{strategyExpanded ? 'open' : ''}}">▾</text>
+          </view>
+          <text class="asm-strategy-text" wx:if="{{strategyExpanded}}">{{summaryStructured.overallStrategy}}</text>
         </view>
 
         <!-- 今日重点操作（只展示真正要执行的操作） -->

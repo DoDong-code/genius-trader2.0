@@ -127,7 +127,9 @@ Page({
 
     // 按钮级「进行中」状态（防重复点击，与 Web runProviderImport 的 busy 语义一致）
     yjbSyncing: false,      // 养基宝 同步持仓 / 覆盖重导
+    yjbSyncPct: 0,          // 同步按钮内真实进度 0-100（服务端真实步骤换算）
     xbyjSyncing: false,     // 小倍养基 同步全部 / 覆盖重导
+    xbyjSyncPct: 0,         // 同步按钮内真实进度 0-100
     yjbLoggingOut: false,   // 养基宝 退出登录
     xbyjLoggingOut: false,  // 小倍养基 退出登录
     xbyjLogging: false,     // 小倍养基 登录
@@ -153,6 +155,7 @@ Page({
     externalApiUrl: '',
     externalHasToken: false,
     externalGenerating: false,   // 生成中
+    externalGenPct: 0,           // 生成按钮内真实进度 0-100
     externalRevoking: false,     // 撤销中
     externalTesting: false,      // 测试 API 中
     externalCopyingJson: false,  // 复制 JSON 中
@@ -257,9 +260,56 @@ Page({
       });
   },
 
+  // ── 按钮真实进度轮询（2026-12-01 二轮，与 Web btnProgress.poll 同一服务端任务快照）──
+  // 轮询 /api/task-progress，mapPct(snapshot)→0-100（由调用方按真实步骤/真实计数换算，
+  // 绝不伪造百分比）；返回 Promise<'success'|'failed'|'gone'|'stopped'>。
+  _bpPoll(jobId, pctKey, mapPct) {
+    return new Promise(resolve => {
+      this._bpTimers = this._bpTimers || {};
+      let missed = 0;
+      const stop = result => {
+        if (this._bpTimers[jobId]) { clearTimeout(this._bpTimers[jobId]); this._bpTimers[jobId] = null; }
+        resolve(result);
+      };
+      const tick = () => {
+        http.get(`/api/task-progress?jobId=${encodeURIComponent(jobId)}`, null, { silent: true })
+          .then(snap => {
+            if (snap && snap.success) {
+              missed = 0;
+              const pct = mapPct ? mapPct(snap) : null;
+              if (pct != null) this.setData({ [pctKey]: Math.max(0, Math.min(100, pct)) });
+              if (snap.status === 'success') return stop('success');
+              if (snap.status === 'failed') return stop('failed');
+            } else {
+              missed += 1;
+              if (missed > 30) return stop('gone'); // ~30s 内服务端仍未注册任务
+            }
+            this._bpTimers[jobId] = setTimeout(tick, 1000);
+          })
+          .catch(() => {
+            missed += 1;
+            if (missed > 30) return stop('gone');
+            this._bpTimers[jobId] = setTimeout(tick, 1000);
+          });
+      };
+      tick();
+    });
+  },
+  _bpStopPoll(jobId) {
+    if (this._bpTimers && this._bpTimers[jobId]) {
+      clearTimeout(this._bpTimers[jobId]);
+      this._bpTimers[jobId] = null;
+    }
+  },
+  _bpStopAll() {
+    if (!this._bpTimers) return;
+    Object.keys(this._bpTimers).forEach(id => this._bpStopPoll(id));
+  },
+
   onGenExternalToken() {
     if (this.data.externalGenerating) return;
-    this.setData({ externalGenerating: true });
+    // 真实进度：子任务 = 只读 Token 生成（mp1 生成不含分析数据预热，完成后即 100）
+    this.setData({ externalGenerating: true, externalGenPct: 0 });
     return http.post('/api/external/token', {}, { silent: true })
       .then(res => {
         const token = res && res.token;
@@ -269,12 +319,13 @@ Page({
         }
         wx.setStorageSync('genius_external_token', token);
         wx.setStorageSync('genius_external_token_created_at', String(Date.now()));
-        this.setData({ externalTestResult: '' });
+        this.setData({ externalTestResult: '', externalGenPct: 100 }); // 真实子任务完成
         wx.showToast({ title: '只读 Token 已生成', icon: 'success' });
         this.loadExternalStatus();
+        return new Promise(r => setTimeout(r, 350)); // 让 100% 填充可见
       })
       .catch(() => wx.showToast({ title: '生成失败，请先登录账号', icon: 'none' }))
-      .finally(() => this.setData({ externalGenerating: false }));
+      .finally(() => this.setData({ externalGenerating: false, externalGenPct: 0 }));
   },
 
   // 返回 Promise：wx.showModal 是回调式，这里包一层让调用方能 await 撤销全过程
@@ -795,29 +846,47 @@ Page({
   // busyKey: 'yjbSyncing' | 'xbyjSyncing'
   syncProvider(source, overwrite) {
     const busyKey = source === 'yangjibao' ? 'yjbSyncing' : 'xbyjSyncing';
+    const pctKey = source === 'yangjibao' ? 'yjbSyncPct' : 'xbyjSyncPct';
     if (this.data[busyKey]) return; // 防重复点击：同一数据源的同步进行中则忽略
-    this.setData({ [busyKey]: true });
-    wx.showLoading({ title: '正在同步持仓...', mask: true });
-    const done = () => {
-      wx.hideLoading();
-      this.setData({ [busyKey]: false });
-    };
-    http.post(`/api/provider/${source}/import`, { overwrite: !!overwrite }, { silent: true })
+    // 2026-12-01（二轮）：真实进度——body 携带 jobId，服务端按真实节点写进度
+    // （拉取第三方持仓 → 逐账户写入 → 更新同步状态），按钮内 0→100 单向推进。
+    const jobId = 'bp-sync-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+    this.setData({ [busyKey]: true, [pctKey]: 0 });
+    const pollP = this._bpPoll(jobId, pctKey, snap => {
+      if (snap.status === 'success') return 100;
+      const steps = {};
+      (snap.steps || []).forEach(s => { steps[s.key] = s.status; });
+      const cnt = snap.fundProgress || { done: 0, total: 0 };
+      if (steps.touch === 'done') return 95;
+      if (steps.persist === 'done') return 90;
+      if (steps.persist === 'running') return 60 + 30 * (cnt.total > 0 ? cnt.done / cnt.total : 0);
+      if (steps.fetch === 'done') return 60;
+      if (steps.fetch === 'running') return 5;
+      return 2;
+    });
+    const finishBusy = () => this.setData({ [busyKey]: false, [pctKey]: 0 });
+    http.post(`/api/provider/${source}/import`, { overwrite: !!overwrite, jobId }, { silent: true, timeout: 90000 })
       .then(res => {
-        done();
-        const accounts = (res && res.accounts) || [];
-        const accountCount = accounts.length;
-        const fundCount = accounts.reduce((sum, a) => sum + (a.funds || []).length, 0);
-        const msg = (res && res.message)
-          || `同步完成：成功导入 ${fundCount} 个基金、${accountCount} 个账户`;
-        wx.showModal({ title: '同步结果', content: msg, showCancel: false });
-        if (accountCount) {
-          this._mergeImportedAccounts(accounts, !!overwrite, source);
-        }
-        this.loadProviderStatus();
+        pollP
+          .catch(() => {})
+          .then(() => new Promise(r => setTimeout(r, 350))) // 让 100% 填充可见
+          .then(() => {
+            finishBusy();
+            const accounts = (res && res.accounts) || [];
+            const accountCount = accounts.length;
+            const fundCount = accounts.reduce((sum, a) => sum + (a.funds || []).length, 0);
+            const msg = (res && res.message)
+              || `同步完成：成功导入 ${fundCount} 个基金、${accountCount} 个账户`;
+            wx.showModal({ title: '同步结果', content: msg, showCancel: false });
+            if (accountCount) {
+              this._mergeImportedAccounts(accounts, !!overwrite, source);
+            }
+            this.loadProviderStatus();
+          });
       })
       .catch(() => {
-        done();
+        this._bpStopPoll(jobId);
+        finishBusy();
         wx.showToast({ title: '同步失败', icon: 'none' });
       });
   },
@@ -1006,6 +1075,7 @@ Page({
   onUnload() {
     this._stopQrPoll();
     this._stopSmsCountdown();
+    this._bpStopAll();
   },
   // P3.19-F：onHide 必须停止轮询（微信后台 setInterval 被节流/挂起，不能假设前台节奏）
   // 不清除 qr_id：用户只是暂时进入公众号/H5；onShow 恢复时按状态机处理（waiting→快查/expired→换新码）

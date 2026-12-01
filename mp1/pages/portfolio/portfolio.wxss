@@ -93,18 +93,10 @@
   font-weight: bold;
 }
 
-/* 刷新进行中：图标持续旋转，作为 view 型按钮的「进行中」状态 */
-.refresh-arrow.is-spinning {
-  display: inline-block;
-  animation: refresh-spin 0.8s linear infinite;
-}
+/* 2026-12-01（二轮）：刷新进行中改为中心真实百分比（refresh-pct），不再无限旋转 */
 .refresh-circle-btn.is-refreshing:active {
   transform: none;
   background-color: transparent;
-}
-@keyframes refresh-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
 }
 
 /* 当前账户汇总卡（纯白卡片） */
@@ -526,12 +518,14 @@
   letter-spacing: 1rpx;
 }
 
-/* ── 刷新净值：按钮内置环形进度（2026-12-01；置灰防重复点击，动画结束/失败后恢复） ── */
+/* ── 刷新净值：圆钮真实进度（2026-12-01 二轮，废弃无限旋转圈）──
+   外圈 = 静态轨道环，中心显示真实百分比（逐基金真实结算计数，0→100 单向推进）；
+   结束后短暂展示 100% 再恢复原箭头。 */
 .refresh-circle-btn {
   position: relative;
 }
-.refresh-circle-btn.bp-active {
-  opacity: 0.55;
+.refresh-circle-btn.is-refreshing {
+  opacity: 1;
 }
 .refresh-ring {
   position: absolute;
@@ -541,10 +535,12 @@
   bottom: 4rpx;
   border-radius: 50%;
   border: 4rpx solid rgba(23, 100, 255, 0.16);
-  border-top-color: #1764ff;
-  animation: bp-ring 0.85s linear infinite;
 }
-@keyframes bp-ring {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+.refresh-pct {
+  position: relative;
+  z-index: 1;
+  font-size: 16rpx;
+  font-weight: 700;
+  color: #1764ff;
+  line-height: 1;
 }

@@ -70,6 +70,7 @@ Page({
     activeAccountName: '',
     // 刷新按钮「进行中」状态（图标旋转 + 禁止重复点击）
     refreshing: false,
+    refreshPct: 0, // 刷新圆钮真实进度 0-100（逐基金真实结算计数）
     // scroll-view 自定义下拉刷新「进行中」状态（true=显示转圈，false=收起）
     pullRefreshing: false,
     totalAssetsStr: '¥0',
@@ -320,16 +321,18 @@ Page({
 
   // 刷新按钮 = 只拉今日官方净值（对齐网页端「刷新净值」按钮）。
   // 不再强拉估值：估值由「切换数据源」和「下拉刷新」触发，避免一次点击对全持仓并发打第三方。
+  // 2026-12-01（二轮）：真实进度——圆钮中心显示真实百分比（逐基金真实结算计数），
+  // 不再用无限旋转圈与全局 showLoading 遮罩。
   onRefreshClick() {
     if (this.data.refreshing || this._pullRefreshing) return; // 防重复点击
-    this.setData({ refreshing: true });
-    wx.showLoading({ title: '正在刷新净值...', mask: true });
-    const done = () => {
-      wx.hideLoading();
-      this.setData({ refreshing: false });
+    this.setData({ refreshing: true, refreshPct: 0 });
+    const reportPct = p => {
+      if (!p || !p.total) return;
+      this.setData({ refreshPct: Math.min(100, Math.round((p.done / p.total) * 100)) });
     };
-    Promise.resolve(this.syncTodayNav())
+    Promise.resolve(this.syncTodayNav(reportPct))
       .then(nav => {
+        this.setData({ refreshPct: 100 }); // 全部真实基金结算完成
         this.refreshData();
         const total = (nav && nav.total) || 0;
         const updated = (nav && nav.updated) || 0;
@@ -338,7 +341,10 @@ Page({
         else wx.showToast({ title: '今日净值暂未发布', icon: 'none' });
       })
       .catch(() => { wx.showToast({ title: '刷新失败，请重试', icon: 'none' }); })
-      .finally(done);
+      .finally(() => {
+        // 让 100% 短暂可见后恢复原样
+        setTimeout(() => this.setData({ refreshing: false, refreshPct: 0 }), 400);
+      });
   },
 
   // 按真实刷新结果提示：全部成功 / 部分失败 / 失败；res 为 null（已有刷新占用）时不提示
@@ -359,13 +365,18 @@ Page({
   // 返回 Promise：供下拉刷新/手动刷新串行等待净值同步完成后再刷估值（不改变原有幂等语义）
   // 返回 Promise<{total, updated}>：updated = 真正取到今日官方净值的基金数。
   // 供刷新按钮按真实结果提示（单只失败被静默 catch，旧代码因此永远弹「净值已更新」）。
-  syncTodayNav() {
+  // 2026-12-01（二轮）：onProgress（可选）——每只基金真实结算后触发 {done,total}，
+  // 刷新圆钮显示真实百分比（deep 兜底基金并入计数），绝不虚构进度。
+  syncTodayNav(onProgress) {
     this._navDeepDone = this._navDeepDone || {};
     const account = app.getActiveAccount();
     const funds = (account && account.funds) || [];
     if (!funds.length) return Promise.resolve({ total: 0, updated: 0 });
     const codes = [...new Set(funds.map(f => f && f.code).filter(Boolean))].slice(0, 20); // 并发上限
     const missing = [];
+    const bp = { done: 0, total: codes.length };
+    const report = () => { if (typeof onProgress === 'function') onProgress({ done: bp.done, total: bp.total }); };
+    report();
     const tasks = codes.map(code =>
       http.get(`/api/fund/${encodeURIComponent(code)}/today-nav`, null, { silent: true })
         .then(res => {
@@ -388,9 +399,15 @@ Page({
           if (missing.indexOf(code) === -1) missing.push(code);
           return 0;
         })
+        .then(r => {
+          // 真实进度：无论成功/失败/待兜底，该基金本阶段已结算
+          bp.done += 1;
+          report();
+          return r;
+        })
     );
     return Promise.all(tasks).then(arr =>
-      this._deepNavFallback(missing).then(fixed => {
+      this._deepNavFallback(missing, bp, report).then(fixed => {
         if (fixed > 0 && typeof app.saveState === 'function') app.saveState();
         return { total: codes.length, updated: arr.reduce((sum, n) => sum + (n || 0), 0) + fixed };
       })
@@ -466,10 +483,12 @@ Page({
   // today-nav 对「未导入」的基金永远返回 provider-unavailable，但全量快照（?refresh=1&fast=1）
   // 自带 404 → 导入 → 重试，能拿到 latest_nav —— 网页端点详情抽屉走的就是这条路。
   // 串行执行 + 每只基金每会话只兜底一次，避免并发打爆后端。
-  _deepNavFallback(codes) {
+  // bp/report（2026-12-01 二轮，additive）：兜底基金并入刷新按钮真实进度计数。
+  _deepNavFallback(codes, bp, report) {
     this._navDeepDone = this._navDeepDone || {};
     const list = (codes || []).filter(c => c && !this._navDeepDone[c]);
     if (!list.length) return Promise.resolve(0);
+    if (bp && report) { bp.total += list.length; report(); }
     const runOne = code => {
       this._navDeepDone[code] = true;
       return http.get(`/api/fund/${encodeURIComponent(code)}?refresh=1&fast=1`, null, { silent: true })
@@ -481,7 +500,11 @@ Page({
           this._applyNavDate(code, String(latest.date), 'local', pct, val);
           return 1;
         })
-        .catch(() => 0);
+        .catch(() => 0)
+        .then(r => {
+          if (bp && report) { bp.done += 1; report(); }
+          return r;
+        });
     };
     return list.reduce(
       (chain, code) => chain.then(sum => runOne(code).then(n => sum + n)),

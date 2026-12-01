@@ -148,7 +148,7 @@
       </scroll-view>
 
       <view class="wx-actions" style="margin-top: 16rpx;">
-        <button class="btn btn-primary {{externalGenerating ? 'bp-active' : ''}}" bindtap="onGenExternalToken" disabled="{{externalGenerating}}">{{externalGenerating ? '生成中…' : '生成'}}<view wx:if="{{externalGenerating}}" class="bp-track"><view class="bp-fill bp-ind"/></view></button>
+        <button class="btn btn-primary {{externalGenerating ? 'bp-active' : ''}}" bindtap="onGenExternalToken" disabled="{{externalGenerating}}"><view class="bp-label">{{externalGenerating ? '生成中…' : '生成'}}</view><view wx:if="{{externalGenerating}}" class="bp-track"><view class="bp-fill" style="width:{{externalGenPct}}%"/></view></button>
         <button wx:if="{{externalHasToken}}" class="btn btn-danger" bindtap="onRevokeExternalToken" disabled="{{externalRevoking}}">{{externalRevoking ? '撤销中...' : '撤销'}}</button>
       </view>
     </view>
@@ -217,7 +217,7 @@
         <view wx:else>
           <text class="wx-provider-sync">最后同步：{{yjbLastSync}}</text>
           <view class="wx-actions">
-            <button class="btn btn-primary {{yjbSyncing ? 'bp-active' : ''}}" bindtap="onYjbImport" disabled="{{yjbSyncing}}">{{yjbSyncing ? '同步中…' : '同步持仓'}}<view wx:if="{{yjbSyncing}}" class="bp-track"><view class="bp-fill bp-ind"/></view></button>
+            <button class="btn btn-primary {{yjbSyncing ? 'bp-active' : ''}}" bindtap="onYjbImport" disabled="{{yjbSyncing}}"><view class="bp-label">{{yjbSyncing ? '同步中…' : '同步持仓'}}</view><view wx:if="{{yjbSyncing}}" class="bp-track"><view class="bp-fill" style="width:{{yjbSyncPct}}%"/></view></button>
             <button class="btn btn-secondary" bindtap="onYjbOverwrite" disabled="{{yjbSyncing}}">{{yjbSyncing ? '同步中…' : '覆盖重导'}}</button>
             <button class="btn btn-danger" bindtap="onYjbLogout" disabled="{{yjbLoggingOut || yjbSyncing}}">{{yjbLoggingOut ? '退出中…' : '退出登录'}}</button>
           </view>
@@ -244,7 +244,7 @@
         <view wx:else>
           <text class="wx-provider-sync">最后同步：{{xbyjLastSync}}</text>
           <view class="wx-actions">
-            <button class="btn btn-primary {{xbyjSyncing ? 'bp-active' : ''}}" bindtap="onXbyjImport" disabled="{{xbyjSyncing}}">{{xbyjSyncing ? '同步中…' : '同步全部'}}<view wx:if="{{xbyjSyncing}}" class="bp-track"><view class="bp-fill bp-ind"/></view></button>
+            <button class="btn btn-primary {{xbyjSyncing ? 'bp-active' : ''}}" bindtap="onXbyjImport" disabled="{{xbyjSyncing}}"><view class="bp-label">{{xbyjSyncing ? '同步中…' : '同步全部'}}</view><view wx:if="{{xbyjSyncing}}" class="bp-track"><view class="bp-fill" style="width:{{xbyjSyncPct}}%"/></view></button>
             <button class="btn btn-secondary" bindtap="onXbyjOverwrite" disabled="{{xbyjSyncing}}">{{xbyjSyncing ? '同步中…' : '覆盖重导'}}</button>
             <button class="btn btn-danger" bindtap="onXbyjLogout" disabled="{{xbyjLoggingOut || xbyjSyncing}}">{{xbyjLoggingOut ? '退出中…' : '退出登录'}}</button>
           </view>

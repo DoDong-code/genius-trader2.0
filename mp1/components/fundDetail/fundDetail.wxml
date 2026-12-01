@@ -151,7 +151,7 @@
     <!-- 2026-12-01：更新净值 / 更新持仓独立进度状态（navRefreshing / holdingsRefreshing），互不干扰 -->
     <view class="ledger-refresh {{(activeTab === 'nav' ? navRefreshing : holdingsRefreshing) ? 'refreshing bp-active' : ''}}"
           wx:if="{{activeTab === 'nav' || activeTab === 'holdings'}}"
-          catchtap="onRefreshTab">{{(activeTab === 'nav' ? navRefreshing : holdingsRefreshing) ? '更新中…' : (activeTab === 'nav' ? '更新净值' : '更新持仓')}}<view wx:if="{{activeTab === 'nav' ? navRefreshing : holdingsRefreshing}}" class="bp-track"><view class="bp-fill bp-ind"/></view></view>
+          catchtap="onRefreshTab"><view class="bp-label">{{(activeTab === 'nav' ? navRefreshing : holdingsRefreshing) ? '更新中…' : (activeTab === 'nav' ? '更新净值' : '更新持仓')}}</view><view wx:if="{{activeTab === 'nav' ? navRefreshing : holdingsRefreshing}}" class="bp-track"><view class="bp-fill" style="width:{{activeTab === 'nav' ? navRefreshPct : holdingsRefreshPct}}%"/></view></view>
   </view>
 
   <!-- Tab Content: 历史净值 -->

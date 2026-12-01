@@ -42,20 +42,26 @@ function pruneJobs(now) {
   }
 }
 
-function createProgressJob(jobId, meta) {
+// 2026-12-01（二轮）：按钮内置进度条复用同一 job store（additive）——
+// createProgressJob 第三参可传自定义步骤定义 [{key,title}]（如 Token 生成 / 同步持仓 /
+// 基金全量刷新），不传时保持默认 AI 诊断 6 步。快照 pct 仍只按真实 done 步骤计数。
+function createProgressJob(jobId, meta, customSteps) {
   const now = Date.now();
   pruneJobs(now);
+  const stepsSource = Array.isArray(customSteps) && customSteps.length ? customSteps : PROGRESS_STEPS;
   const job = {
     jobId: String(jobId),
     provider: (meta && meta.provider) || '',
     model: (meta && meta.model) || '',
+    label: (meta && meta.label) || '',
     status: 'running', // running | success | failed
     createdAt: now,
     startedAt: now,
     finishedAt: null,
-    // 单只基金获取进度（history 步骤真实计数）：{ done, failed, total, failedList: [{name, code, reason}] }
+    // 真实计数进度（AI=单只基金 history 步骤；按钮任务=可数子任务如账户写入）：
+    // { done, failed, total, failedList: [{name, code, reason}] }
     fundProgress: { done: 0, failed: 0, total: 0, failedList: [] },
-    steps: PROGRESS_STEPS.map(s => ({
+    steps: stepsSource.map(s => ({
       key: s.key,
       title: s.title,
       status: 'pending', // pending | running | done | failed
@@ -155,6 +161,11 @@ function updateFundProgress(jobId, event) {
   }
 }
 
+// 按钮任务的通用真实计数（2026-12-01 二轮，additive）：与 fundProgress 同一存储结构，
+// 语义为「本任务的可数子任务」（如同步持仓的账户数、逐基金增强的基金数）。别名导出，
+// 按钮链路统一用此名，避免与 AI 诊断的 fundProgress 语义混淆。
+const updateCountProgress = updateFundProgress;
+
 /**
  * 快照（前端轮询返回体）：
  * - doneCount/pct 只按真实 done 状态的步骤计数；failed 步骤不计入完成、不推进百分比；
@@ -172,6 +183,7 @@ function getProgressSnapshot(jobId) {
     success: true,
     jobId: job.jobId,
     status: job.status,
+    label: job.label || '',
     provider: job.provider,
     model: job.model,
     elapsedSec,
@@ -201,6 +213,7 @@ module.exports = {
   setStepFailed,
   finishJob,
   updateFundProgress,
+  updateCountProgress,
   appendStream,
   getProgressSnapshot
 };

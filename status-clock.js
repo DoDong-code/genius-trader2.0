@@ -198,9 +198,20 @@
     if (!button) return;
     event.preventDefault();
     if (button.disabled || (window.btnProgress && window.btnProgress.isActive(button))) return;
-    // 两条并行任务（指数 + 今日净值）无有意义中间百分比 → 动态加载条（不伪造百分比）
+    // 2026-12-01（二轮）：真实进度 0→100——指数刷新计 1 个真实单元，
+    // 今日净值补检按真实结算基金数计数（refreshTodayNav onProgress 回调）。
+    // 净值单元总数在首个进度事件后才已知：此前不推进百分比（避免先 100% 再回落）。
+    var hasIdx = typeof window.refreshMarketIndices === 'function';
+    var hasNav = typeof window.refreshTodayNav === 'function';
+    var bpUnits = { idxDone: false, navDone: 0, navTotal: 0, navKnown: !hasNav };
+    var bpUpdate = function () {
+      if (!window.btnProgress || !bpUnits.navKnown) return;
+      var total = (hasIdx ? 1 : 0) + (bpUnits.navTotal || 0);
+      var done = (bpUnits.idxDone ? 1 : 0) + (bpUnits.navDone || 0);
+      window.btnProgress.setPct(button, total > 0 ? Math.min(95, Math.round(done / total * 100)) : 95);
+    };
     if (window.btnProgress) {
-      window.btnProgress.start(button, '刷新中…', null);
+      window.btnProgress.start(button, '刷新中…', 0);
     } else {
       button.disabled = true;
       button.querySelector('span').textContent = '刷新中…';
@@ -218,17 +229,35 @@
     };
 
     var refreshTasks = [];
-    if (typeof window.refreshMarketIndices === 'function') {
-      refreshTasks.push(Promise.resolve(window.refreshMarketIndices()));
+    if (hasIdx) {
+      refreshTasks.push(Promise.resolve(window.refreshMarketIndices()).then(function () {
+        bpUnits.idxDone = true;
+        bpUpdate();
+      }));
     }
     // 冻结刷新语义：刷新按钮 = 只增量检查今日官方净值（已有今日 NAV 跳过，未发布则保留旧 NAV）。
     // navOnly=true：不再回落去强拉估值（估值由切换数据源 / 小程序下拉刷新触发），避免全持仓并发拉估值。
     if (typeof window.refreshTodayNav === 'function') {
       // deep=true：today-nav 取不到（provider-unavailable）的基金，兜底走「导入 + 全量快照」
       // 拿 latest_nav —— 与详情抽屉同源，一次到位，不必逐只点开抽屉。
-      refreshTasks.push(Promise.resolve(window.refreshTodayNav({ navOnly: true, deep: true })));
+      refreshTasks.push(Promise.resolve(window.refreshTodayNav({
+        navOnly: true,
+        deep: true,
+        onProgress: function (p) {
+          // p = {done, total}：真实结算基金数（含 deep 兜底并入的基金）
+          if (!p) return;
+          bpUnits.navDone = p.done || 0;
+          bpUnits.navTotal = p.total || 0;
+          bpUnits.navKnown = true;
+          bpUpdate();
+        }
+      })));
     }
     Promise.all(refreshTasks)
+      .then(function () {
+        // 全部真实任务完成 → 100%，短暂可见后恢复原按钮
+        if (window.btnProgress) window.btnProgress.setPct(button, 100);
+      })
       .finally(function () {
         refresh();
         window.setTimeout(restoreButton, 600);

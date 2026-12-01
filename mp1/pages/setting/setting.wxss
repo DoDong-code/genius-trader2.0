@@ -559,30 +559,35 @@ button::after {
   color: var(--weui-RED, #e62c3b) !important;
 }
 
-/* ── 按钮内部进度条（2026-12-01：生成 / 同步持仓；置灰防重复点击，结束恢复） ── */
+/* ── 按钮内部进度条（2026-12-01 二轮：真实进度 0→100 整面填充，废弃循环动画）──
+   未完成部分 = 原色上叠白变浅（轨道），已完成部分 = 按钮原色（填充层），宽度由 JS 按
+   服务端真实步骤/真实计数写入，绝无循环动画；结束后 bp-active 移除恢复原样。 */
 .bp-active {
   position: relative;
   overflow: hidden;
 }
+.bp-label {
+  position: relative;
+  z-index: 2;
+}
 .bp-track {
   position: absolute;
   left: 0;
+  top: 0;
   right: 0;
   bottom: 0;
-  height: 6rpx;
-  overflow: hidden;
-  border-radius: 3rpx;
-  background: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.5);
+  border-radius: inherit;
+  pointer-events: none;
 }
 .bp-fill {
-  display: block;
-  height: 100%;
-  width: 38%;
-  background: #ffffff;
-  border-radius: 3rpx;
-  animation: bp-ind 1.25s ease-in-out infinite;
-}
-@keyframes bp-ind {
-  from { transform: translateX(-120%); }
-  to { transform: translateX(300%); }
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  background: var(--weui-BRAND, #0e9976);
+  border-radius: inherit;
+  transition: width 0.3s ease;
+  pointer-events: none;
 }

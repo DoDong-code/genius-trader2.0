@@ -428,6 +428,20 @@ async function handleFundApi(request, response, url) {
       return true;
     }
     const accountName = url.searchParams.get('account') || undefined;
+    // 按钮真实进度（2026-12-01 二轮，additive）：携带 jobId 时注册进度任务——
+    // 「生成」按钮轮询 /api/task-progress 拿真实百分比（逐基金增强真实计数）。
+    // 不带 jobId 的旧调用方（mp1 / 外部 AI / 复制JSON）完全不受影响。
+    const progressJobId = url.searchParams.get('jobId') || null;
+    let progressDone = false;
+    if (progressJobId) {
+      const { createProgressJob, setStepRunning, setStepDone, setStepFailed, finishJob } = require('../services/aiProgressService');
+      createProgressJob(progressJobId, { label: '生成分析数据' }, [
+        { key: 'holdings', title: '读取账户持仓' },
+        { key: 'enrich', title: '逐基金增强分析' },
+        { key: 'export', title: '生成导出数据' }
+      ]);
+      setStepRunning(progressJobId, 'holdings');
+    }
     try {
       // 紧凑导出（2026-10-21 用户确认）：?compact=1 时 holdings 改为 {columns, rows} 扁平宽表，
       // 消除每行重复字段名；不带参数保持原对象数组契约（mp1 / 旧调用方不受影响）。
@@ -436,6 +450,26 @@ async function handleFundApi(request, response, url) {
       const payload = await runInRequestScope(async () => {
         const { buildAnalysisPortfolio, loadUserAccounts, buildDataWarnings } = require('../services/portfolioAnalysisService');
         const { requestMemo } = require('../utils/requestScope');
+        // 真实进度回调（仅按钮任务携带 jobId 时注入）：account 事件=持仓读取完成，
+        // fund-done/fund-failed=逐基金增强真实计数。绝不虚构事件。
+        const onProgress = progressJobId ? (ev => {
+          const { setStepRunning, setStepDone, setStepDetail, updateCountProgress } = require('../services/aiProgressService');
+          if (!ev || progressDone) return;
+          if (ev.type === 'account') {
+            setStepDone(progressJobId, 'holdings', `账户「${ev.accountName || ''}」${ev.fundCount || 0} 只基金`);
+            setStepRunning(progressJobId, 'enrich');
+            updateCountProgress(progressJobId, { type: 'init', total: ev.fundCount || 0 });
+          } else if (ev.type === 'fund-done') {
+            updateCountProgress(progressJobId, { type: 'fund-done' });
+            const { getProgressSnapshot } = require('../services/aiProgressService');
+            const snap = getProgressSnapshot(progressJobId);
+            if (snap && snap.fundProgress.total > 0) {
+              setStepDetail(progressJobId, 'enrich', `${snap.fundProgress.done}/${snap.fundProgress.total}`);
+            }
+          } else if (ev.type === 'fund-failed') {
+            updateCountProgress(progressJobId, { type: 'fund-failed', code: ev.code, name: ev.name, reason: ev.reason });
+          }
+        }) : null;
         // 2026-10-20 实测（用户截图 HTTP 500 "Analysis timeout after 20000ms"）：
         // 重账户的 buildAnalysisPortfolio 会超过全局默认 20s 软超时（Neon 远程逐查询延迟 +
         // 基准/净值历史首次回填各有一次 8s 等待），导致完整导出必然失败。
@@ -445,9 +479,15 @@ async function handleFundApi(request, response, url) {
           userId,
           Object.assign(
             accountName ? { account: accountName } : { useActive: true },
-            { timeoutMs: 90000 }
+            { timeoutMs: 90000 },
+            onProgress ? { onProgress } : {}
           )
         );
+        if (progressJobId && !progressDone) {
+          const { setStepDone, setStepRunning } = require('../services/aiProgressService');
+          setStepDone(progressJobId, 'enrich');
+          setStepRunning(progressJobId, 'export');
+        }
         if (!portfolio || !portfolio.account) {
           return null;
         }
@@ -526,6 +566,12 @@ async function handleFundApi(request, response, url) {
         };
       }, { userId });
       if (!payload) {
+        if (progressJobId && !progressDone) {
+          const { setStepFailed, finishJob } = require('../services/aiProgressService');
+          setStepFailed(progressJobId, 'export', '账户不存在');
+          finishJob(progressJobId, 'failed');
+          progressDone = true;
+        }
         sendJson(response, 404, { success: false, error: '账户不存在' });
         return true;
       }
@@ -534,8 +580,19 @@ async function handleFundApi(request, response, url) {
       // 块级作用域不可见 → compact=1 时 HTTP 500 "buildCompactExport is not defined"。
       // 默认路径因短路求值未评估该标识符，本地测试此前未暴露）。
       const { buildCompactExport } = require('../services/portfolioAnalysisService');
+      if (progressJobId && !progressDone) {
+        const { setStepDone, finishJob } = require('../services/aiProgressService');
+        setStepDone(progressJobId, 'export');
+        finishJob(progressJobId, 'success');
+        progressDone = true;
+      }
       sendJson(response, 200, { success: true, export: compact ? buildCompactExport(payload) : payload });
     } catch (err) {
+      if (progressJobId && !progressDone) {
+        const { finishJob } = require('../services/aiProgressService');
+        finishJob(progressJobId, 'failed');
+        progressDone = true;
+      }
       sendJson(response, err.statusCode || 500, { success: false, error: err.message || '导出失败' });
     }
     return true;
@@ -902,6 +959,20 @@ async function handleFundApi(request, response, url) {
     return true;
   }
 
+  // 按钮任务进度快照（2026-12-01 二轮，additive）：与 /api/ai/analyze-progress 同一内存
+  // job store，供 Token 生成 / 同步持仓 / 基金全量刷新等按钮任务轮询真实百分比。
+  // 内容不含密钥；快照 10 分钟后自动过期；jobId 不存在时 404（前端继续轮询等待任务注册）。
+  if (url.pathname === '/api/task-progress') {
+    const { getProgressSnapshot } = require('../services/aiProgressService');
+    const snapshot = getProgressSnapshot(url.searchParams.get('jobId'));
+    if (!snapshot) {
+      sendJson(response, 404, { success: false, error: '进度任务不存在或已过期' });
+      return true;
+    }
+    sendJson(response, 200, snapshot);
+    return true;
+  }
+
   if (url.pathname === '/api/market/status') {
     const { isTradingDay, shanghaiDateString } = require('../services/marketService');
     const now = new Date();
@@ -1148,6 +1219,25 @@ async function handleFundApi(request, response, url) {
 
   match = routeMatch(url.pathname, /^\/api\/fund\/(\d{6})$/);
   if (match) {
+    // 按钮真实进度（2026-12-01 二轮，additive）：详情抽屉「更新净值/更新持仓」携带 jobId 时
+    // 注册进度任务（拉取档案 → 读取历史 → 读取持仓 → 获取估值，全为真实节点）。
+    const detailJobId = url.searchParams.get('jobId') || null;
+    const detailSteps = detailJobId ? (() => {
+      const { createProgressJob, setStepRunning } = require('../services/aiProgressService');
+      createProgressJob(detailJobId, { label: '更新基金数据' }, [
+        { key: 'refresh', title: '拉取最新档案' },
+        { key: 'history', title: '读取历史净值' },
+        { key: 'holdings', title: '读取持仓数据' },
+        { key: 'estimate', title: '获取实时估值' }
+      ]);
+      setStepRunning(detailJobId, 'refresh');
+      return {
+        done(key, detail) { const { setStepDone, setStepRunning } = require('../services/aiProgressService'); setStepDone(detailJobId, key, detail); },
+        running(key, detail) { const { setStepRunning } = require('../services/aiProgressService'); setStepRunning(detailJobId, key, detail); },
+        fail(key, detail) { const { setStepFailed, finishJob } = require('../services/aiProgressService'); if (key) setStepFailed(detailJobId, key, detail); finishJob(detailJobId, 'failed'); },
+        finish() { const { finishJob } = require('../services/aiProgressService'); finishJob(detailJobId, 'success'); }
+      };
+    })() : null;
     let fund = await getFund(match[0]);
     if (!fund) {
       try {
@@ -1159,6 +1249,7 @@ async function handleFundApi(request, response, url) {
       }
     }
     if (!fund) {
+      if (detailSteps) detailSteps.fail('refresh', '基金尚未导入');
       sendJson(response, 404, { success: false, error: '基金尚未导入' });
       return true;
     }
@@ -1181,8 +1272,16 @@ async function handleFundApi(request, response, url) {
       }
       fund = (await getFund(match[0])) || fund;
     }
+    if (detailSteps) { detailSteps.done('refresh', holdingsSource ? `持仓来源：${holdingsSource}` : ''); detailSteps.running('history'); }
     const history = await getHistory(match[0]);
+    if (detailSteps) { detailSteps.done('history', `${history.length} 条`); detailSteps.running('holdings'); }
+    const holdingsRows = await getFundHoldings(match[0]);
+    if (detailSteps) { detailSteps.done('holdings', `${holdingsRows.length} 只重仓股`); detailSteps.running('estimate'); }
     const isFast = url.searchParams.get('fast') === '1';
+    const realtimeEstimate = (!isFast && url.searchParams.get('refresh') === '1')
+      ? await getRealtimeFundEstimate(match[0])
+      : null;
+    if (detailSteps) { detailSteps.done('estimate'); detailSteps.finish(); }
     sendJson(response, 200, {
       success: true,
       fund,
@@ -1192,11 +1291,9 @@ async function handleFundApi(request, response, url) {
         history: history.length ? 'normal' : 'pending',
         label: history.length ? '数据正常' : '等待数据源'
       },
-      holdings: await getFundHoldings(match[0]),
+      holdings: holdingsRows,
       holdings_source: holdingsSource,
-      estimate: !isFast && url.searchParams.get('refresh') === '1'
-        ? await getRealtimeFundEstimate(match[0])
-        : null
+      estimate: realtimeEstimate
     });
     return true;
   }

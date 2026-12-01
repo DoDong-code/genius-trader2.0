@@ -613,6 +613,23 @@
   color: var(--brand-blue);
 }
 
+/* 合并面板头部右侧（状态 + 折叠 + 关闭；2026-12-01 三轮合并） */
+.think-header-right {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+.think-close {
+  width: 36rpx;
+  height: 36rpx;
+  line-height: 32rpx;
+  text-align: center;
+  border-radius: 50%;
+  font-size: 26rpx;
+  color: #86868b;
+  background: rgba(0, 0, 0, 0.05);
+}
+
 .think-body {
   margin-top: 16rpx;
   padding-left: 16rpx;
@@ -760,11 +777,30 @@
   letter-spacing: 0.04em;
   margin-bottom: 8rpx;
 }
+/* 今日整体策略：默认折叠，点击头部展开详情（2026-12-01 用户定版） */
+.asm-strategy-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.asm-strategy-arrow {
+  font-size: 22rpx;
+  color: #1764ff;
+  line-height: 1;
+  transition: transform 0.2s ease;
+}
+.asm-strategy-arrow.open {
+  transform: rotate(180deg);
+}
+.asm-strategy-head .asm-eyebrow {
+  margin-bottom: 0;
+}
 .asm-strategy-text {
   font-size: 30rpx;
   font-weight: 600;
   color: #1d1d1f;
   line-height: 1.55;
+  margin-top: 12rpx;
 }
 .asm-section {
   margin-bottom: 24rpx;

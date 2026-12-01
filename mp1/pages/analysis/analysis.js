@@ -33,9 +33,11 @@ Page({
     report: null,
     hasAi: false,
 
-    // 思考过程（深度思考样式，可展开折叠）
+    // 思考过程（合并面板 2026-12-01 三轮：思考步骤 + 诊断进度 + AI 流式输出，可折叠可关闭）
     thinkingSteps: [],
     thinkingExpanded: false,
+    panelClosed: false, // 用户点 × 关闭面板；新诊断开始自动恢复
+    strategyExpanded: false, // 今日整体策略：默认折叠，点击头部展开
 
     // 诊断真实进度面板（2026-12-01）：步骤状态来自服务端真实任务节点，
     // 仅诊断请求飞行期间轮询（结束/失败/离开页面即停），禁止假进度与模板化思考文案
@@ -729,7 +731,7 @@ Page({
   },
 
   resetThinking() {
-    this.setData({ thinkingSteps: [], thinkingExpanded: true });
+    this.setData({ thinkingSteps: [], thinkingExpanded: true, panelClosed: false });
   },
 
   pushThinking(title, detail, status) {
@@ -788,6 +790,9 @@ Page({
       progressTotal: steps.length,
       progressPct: 0,
       progressElapsed: 0,
+      // 合并面板：新诊断自动恢复显示（用户上一轮可能点 × 关闭过）
+      panelClosed: false,
+      thinkingExpanded: true,
       // AI 流式打字机（真实模型增量输出；新诊断重置）
       progressStreamText: ''
     });
@@ -869,6 +874,16 @@ Page({
 
   onToggleThinking() {
     this.setData({ thinkingExpanded: !this.data.thinkingExpanded });
+  },
+
+  // 关闭整个「思考过程」合并面板（新诊断自动恢复显示）
+  onClosePanel() {
+    this.setData({ panelClosed: true });
+  },
+
+  // 今日整体策略：默认折叠，点击头部展开/收起
+  onToggleStrategy() {
+    this.setData({ strategyExpanded: !this.data.strategyExpanded });
   },
 
   async refreshAccountDataBeforeAi() {

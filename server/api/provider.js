@@ -105,12 +105,49 @@ async function handleProviderApi(request, response, url, userId = 0) {
       if (!credential || credential.status !== 'connected' || !credential.token) {
         return sendJson(response, 401, { success: false, error: `未登录${provider.displayName}，请先登录` });
       }
+      // 按钮真实进度（2026-12-01 二轮，additive）：前端 body 携带 jobId 时注册进度任务——
+      // 拉取第三方持仓 → 逐账户写入 → 更新同步状态，全为真实节点（账户写入真实计数）。
+      // 不带 jobId 的旧调用方不受影响。
+      let body = {};
+      try { body = await readJsonBody(request); } catch (e) { body = {}; }
+      const progressJobId = (body && typeof body.jobId === 'string' && body.jobId) ? body.jobId : null;
+      const progress = progressJobId ? (() => {
+        const svc = require('../services/aiProgressService');
+        svc.createProgressJob(progressJobId, { label: '同步持仓' }, [
+          { key: 'fetch', title: '拉取第三方持仓' },
+          { key: 'persist', title: '写入账户持仓' },
+          { key: 'touch', title: '更新同步状态' }
+        ]);
+        svc.setStepRunning(progressJobId, 'fetch');
+        return {
+          fetchDone(detail) { svc.setStepDone(progressJobId, 'fetch', detail); svc.setStepRunning(progressJobId, 'persist'); },
+          persistInit(total) { svc.updateCountProgress(progressJobId, { type: 'init', total }); },
+          persistOne() {
+            svc.updateCountProgress(progressJobId, { type: 'fund-done' });
+            const snap = svc.getProgressSnapshot(progressJobId);
+            if (snap && snap.fundProgress.total > 0) {
+              svc.setStepDetail(progressJobId, 'persist', `已写入 ${snap.fundProgress.done}/${snap.fundProgress.total} 个账户`);
+            }
+          },
+          touchDone() { svc.setStepDone(progressJobId, 'persist'); svc.setStepDone(progressJobId, 'touch'); },
+          fail(detail) { svc.finishJob(progressJobId, 'failed'); },
+          success() { svc.finishJob(progressJobId, 'success'); }
+        };
+      })() : null;
       provider.setToken(credential.token);
       try {
         const payload = await normalizeProviderAccounts(provider);
         // 阶段1：同步账户持仓写入服务端权威库
+        if (progress) {
+          const accounts = (payload.accounts || []);
+          progress.fetchDone(`${accounts.length} 个账户`);
+          progress.persistInit(accounts.length);
+        }
+        let persistIdx = 0;
         for (const account of payload.accounts || []) {
           await replaceSyncedAccount(account.name, account.funds, userId, sourceName);
+          persistIdx += 1;
+          if (progress) progress.persistOne();
         }
         // 导入成功即刷新最后同步时间
         await saveCredential({
@@ -121,6 +158,7 @@ async function handleProviderApi(request, response, url, userId = 0) {
           user_info: credential.user_info,
           status: 'connected'
         }, userId);
+        if (progress) { progress.touchDone(); progress.success(); }
         return sendJson(response, 200, {
           success: true,
           provider: payload.provider,
@@ -129,6 +167,7 @@ async function handleProviderApi(request, response, url, userId = 0) {
           imported_at: new Date().toISOString()
         });
       } catch (importErr) {
+        if (progress) progress.fail();
         if (importErr.statusCode === 401 || /未登录|登录已过期|401/i.test(importErr.message || '')) {
           await disconnectCredential(sourceName, userId);
           return sendJson(response, 401, {
