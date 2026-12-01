@@ -937,7 +937,7 @@ function safeJsonParse(source) {
 // 东财 push2 对 Render 海外出口 IP 屏蔽（2026-11-27 实测），指数路径整体移除东财；
 // 改为「腾讯 + 新浪」双源并行竞速：最先返回完整数据的源直接胜出（哪个快显示哪个），
 // 双源都不完整时按覆盖数择优并逐指数补位。单源超时 4s，接口最坏 ~4s、通常 ~1s。
-let indexQuotesCache = { data: null, at: 0 };
+// 缓存按市场分组键（all/cn/hk/us）独立存放，各组过期时间一致（30s）。
 const INDEX_CACHE_MS = 30 * 1000;
 
 // 腾讯源（qt.gtimg.cn，s_ 简版格式，覆盖全部 8 个指数）。
@@ -966,6 +966,24 @@ const INDEX_SINA_CODES = {
 };
 
 const INDEX_NAMES = Object.keys(INDEX_TENCENT_CODES);
+
+// 市场分组：cn=A股5（腾讯+新浪双源覆盖）、hk/us=港美（仅腾讯覆盖）。
+// 各组独立竞速+独立缓存，前端分组并行请求、哪组先到先渲染
+// （2026-12-01 用户需求：哪个有数据哪个先出，不等 8 个一起出）。
+const INDEX_GROUPS = {
+  cn: ['上证指数', '沪深300', '深证成指', '科创50', '创业板指'],
+  hk: ['恒生科技'],
+  us: ['纳斯达克', '标普500']
+};
+
+function groupNames(group) {
+  return group && INDEX_GROUPS[group] ? INDEX_GROUPS[group] : INDEX_NAMES;
+}
+
+function indexCacheKey(group) {
+  return group && INDEX_GROUPS[group] ? group : 'all';
+}
+
 // 单源返回 ≥5/8 视为"完整源"，可直接胜出；低于此值只能参与兜底补位
 const INDEX_MIN_OK = 5;
 
@@ -973,12 +991,13 @@ function indexOkCount(entries) {
   return Array.isArray(entries) ? entries.filter((e) => e && e.ok).length : 0;
 }
 
-function emptyIndexEntries() {
-  return INDEX_NAMES.map((name) => ({ name, price: null, changePercent: null, ok: false }));
+function emptyIndexEntries(group) {
+  return groupNames(group).map((name) => ({ name, price: null, changePercent: null, ok: false }));
 }
 
-async function fetchIndexQuotesTencent() {
-  const codes = Object.values(INDEX_TENCENT_CODES).join(',');
+async function fetchIndexQuotesTencent(group) {
+  const names = groupNames(group);
+  const codes = names.map((n) => INDEX_TENCENT_CODES[n]).join(',');
   const text = await fetchText('https://qt.gtimg.cn/q=' + codes, {
     accept: 'text/plain,*/*',
     referer: 'https://gu.qq.com/',
@@ -989,7 +1008,8 @@ async function fetchIndexQuotesTencent() {
   for (const m of String(text).matchAll(/v_(s_[A-Za-z0-9]+)="([^"]*)"/g)) {
     byCode[m[1]] = m[2].split('~');
   }
-  return Object.entries(INDEX_TENCENT_CODES).map(([name, code]) => {
+  return names.map((name) => {
+    const code = INDEX_TENCENT_CODES[name];
     const f = byCode[code];
     const price = f && Number.isFinite(Number(f[3])) ? Number(f[3]) : null;
     const pct = f && Number.isFinite(Number(f[5])) ? Number(f[5]) : null;
@@ -1002,8 +1022,11 @@ async function fetchIndexQuotesTencent() {
   });
 }
 
-async function fetchIndexQuotesSina() {
-  const codes = Object.values(INDEX_SINA_CODES).join(',');
+async function fetchIndexQuotesSina(group) {
+  // 新浪只覆盖 A 股 5 指数；hk/us 分组无可用代码，直接返回空（不发起无意义请求）
+  const names = groupNames(group).filter((n) => INDEX_SINA_CODES[n]);
+  if (!names.length) return [];
+  const codes = names.map((n) => INDEX_SINA_CODES[n]).join(',');
   const text = await fetchText('https://hq.sinajs.cn/list=' + codes, {
     accept: 'text/plain,*/*',
     referer: 'https://finance.sina.com.cn/',
@@ -1014,7 +1037,8 @@ async function fetchIndexQuotesSina() {
   for (const m of String(text).matchAll(/hq_str_(s_[a-z0-9]+)="([^"]*)"/g)) {
     byCode[m[1]] = m[2].split(',');
   }
-  return Object.entries(INDEX_SINA_CODES).map(([name, code]) => {
+  return names.map((name) => {
+    const code = INDEX_SINA_CODES[name];
     const f = byCode[code];
     const price = f && Number.isFinite(Number(f[1])) ? Number(f[1]) : null;
     const pct = f && Number.isFinite(Number(f[3])) ? Number(f[3]) : null;
@@ -1027,10 +1051,15 @@ async function fetchIndexQuotesSina() {
   });
 }
 
-// 双源竞速：满额源（8/8）先到先胜出；达标但不满额的源先胜出时，给慢源一个短补位窗口，
+// 双源竞速（可按市场分组）：满额源先到先胜出；达标但不满额的源先胜出时，给慢源一个短补位窗口，
 // 用慢源逐指数补齐缺失项；双源都结束仍无人达标 → 按覆盖数择优 + 互相补位。
-function raceIndexSources() {
-  const sources = [fetchIndexQuotesTencent(), fetchIndexQuotesSina()];
+function raceIndexSources(group) {
+  const names = groupNames(group);
+  const size = names.length;
+  const minOk = Math.min(INDEX_MIN_OK, size);
+  const sources = [fetchIndexQuotesTencent(group)];
+  // 新浪不覆盖该组任何指数时，不加入竞速（避免无意义请求）
+  if (names.some((n) => INDEX_SINA_CODES[n])) sources.push(fetchIndexQuotesSina(group));
   return new Promise((resolve) => {
     let settled = false;
     let graceTimer = null;
@@ -1039,7 +1068,7 @@ function raceIndexSources() {
     const FINISH = (entries) => { if (!settled) { settled = true; clearTimeout(graceTimer); resolve(entries); } };
     const fillBest = () => {
       const usable = results.slice().sort((a, b) => indexOkCount(b) - indexOkCount(a));
-      const best = usable[0] || emptyIndexEntries();
+      const best = usable[0] || emptyIndexEntries(group);
       for (const other of usable.slice(1)) {
         for (const row of other) {
           const slot = best.find((e) => e.name === row.name);
@@ -1051,20 +1080,20 @@ function raceIndexSources() {
           }
         }
       }
-      // 保证输出始终含全部 8 个指数（缺失的如实 ok=false），并按固定顺序排列
-      for (const name of INDEX_NAMES) {
+      // 保证输出始终含该组全部指数（缺失的如实 ok=false），并按固定顺序排列
+      for (const name of names) {
         if (!best.some((e) => e.name === name)) best.push({ name, price: null, changePercent: null, ok: false });
       }
-      best.sort((a, b) => INDEX_NAMES.indexOf(a.name) - INDEX_NAMES.indexOf(b.name));
+      best.sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name));
       FINISH(best);
     };
     sources.forEach((p) => {
       p.then((v) => {
         results.push(v);
         if (settled) return;
-        if (indexOkCount(v) >= INDEX_NAMES.length) {
+        if (indexOkCount(v) >= size) {
           FINISH(v);
-        } else if (indexOkCount(v) >= INDEX_MIN_OK && graceTimer === null) {
+        } else if (indexOkCount(v) >= minOk && graceTimer === null) {
           // 达标但不满额：短暂等待慢源到齐后补位（最多 800ms，通常远小于此）
           graceTimer = setTimeout(fillBest, 800);
         }
@@ -1076,12 +1105,16 @@ function raceIndexSources() {
   });
 }
 
-async function fetchIndexQuotes(force = false) {
-  if (!force && indexQuotesCache.data && Date.now() - indexQuotesCache.at < INDEX_CACHE_MS) {
-    return indexQuotesCache.data;
+let indexQuotesCache = { all: { data: null, at: 0 } };
+
+async function fetchIndexQuotes(force = false, group) {
+  const key = indexCacheKey(group);
+  const cached = indexQuotesCache[key];
+  if (!force && cached && cached.data && Date.now() - cached.at < INDEX_CACHE_MS) {
+    return cached.data;
   }
-  const entries = await raceIndexSources();
-  indexQuotesCache = { data: entries, at: Date.now() };
+  const entries = await raceIndexSources(group);
+  indexQuotesCache[key] = { data: entries, at: Date.now() };
   return entries;
 }
 
@@ -1107,9 +1140,10 @@ module.exports = {
   fetchIndexQuotes,
   fetchIndexQuotesTencent,
   fetchIndexQuotesSina,
+  INDEX_GROUPS,
   getLatestTradingDay,
   // 测试专用：复位指数缓存状态（node --test 同文件用例共享模块实例）
   __resetIndexCacheForTest() {
-    indexQuotesCache = { data: null, at: 0 };
+    indexQuotesCache = { all: { data: null, at: 0 } };
   }
 };

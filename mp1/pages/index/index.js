@@ -158,9 +158,29 @@ Page({
       { name: '标普500', value: '5,432.10', change: '-0.23%', profit: 0 }
     ];
 
-    // 返回 Promise<boolean>：接口成功 true；失败（已降级展示兜底数据）false。
-    // 供 onRefreshClick 按真实结果提示，避免「600ms 后无条件弹更新成功」的假成功。
-    return http.get('/api/market/indices', null, { silent: true })
+    // 分组并行请求（与服务端 INDEX_GROUPS 一致）：cn=A股5、hk=恒生科技、us=美股2。
+    // 哪组先到先渲染（2026-12-01：不等 8 个一起出）；返回 Promise<boolean>：
+    // 任一组成功 true（供 onRefreshClick 真实提示）；三组全败 false（降级兜底数据）。
+    const formatIdx = (idx) => {
+      const val = Number(idx.value || idx.price) || 0;
+      const chg = Number(idx.change || idx.changePercent || idx.change_percent) || 0;
+      return {
+        name: idx.name,
+        // P1：指数点位最多 2 位小数、不强制补 0
+        value: val.toLocaleString('zh-CN', { maximumFractionDigits: 2 }),
+        change: pct(chg / 100),
+        profit: chg >= 0 ? 1 : 0
+      };
+    };
+    const merged = new Map();
+    const renderMerged = () => {
+      const ordered = INDEX_ORDER.map(n => merged.get(n)).filter(Boolean);
+      if (!ordered.length) return;
+      this.setData({ marketIndices: ordered }, () => {
+        if (this.data.marketCollapsed) this.recomputeCollapsedItems();
+      });
+    };
+    const fetchGroup = (g) => http.get('/api/market/indices?group=' + g, null, { silent: true })
       .then(res => {
         let list = [];
         if (res && Array.isArray(res)) {
@@ -168,40 +188,31 @@ Page({
         } else if (res && res.indices && Array.isArray(res.indices)) {
           list = res.indices;
         }
-
-        // Ensure format and rate properties match WXML needs
-        const formatted = list.map(idx => {
-          const val = Number(idx.value || idx.price) || 0;
-          const chg = Number(idx.change || idx.changePercent || idx.change_percent) || 0;
-          return {
-            name: idx.name,
-            // P1：指数点位最多 2 位小数、不强制补 0
-            value: val.toLocaleString('zh-CN', { maximumFractionDigits: 2 }),
-            change: pct(chg / 100),
-            profit: chg >= 0 ? 1 : 0
-          };
+        list.forEach(idx => {
+          if (!idx || !idx.name) return;
+          merged.set(idx.name, formatIdx(idx));
         });
-
-        // 按固定顺序排序并仅保留指定的 8 个指数
-        const orderedMap = new Map(formatted.map(i => [i.name, i]));
-        const ordered = INDEX_ORDER.map(name => orderedMap.get(name)).filter(Boolean);
-
-        // 接口返回空或没有命中目标指数时，使用兜底数据，确保预览始终可见
-        this.setData({ marketIndices: ordered.length ? ordered : FALLBACK_INDICES }, () => {
-          if (this.data.marketCollapsed) this.recomputeCollapsedItems();
-        });
-
-        // 行情刷新成功，记录数据新鲜度
-        app.setDataUpdatedAt();
-        this.setData({ dataUpdatedText: app.getDataUpdatedText() || '' });
+        renderMerged();
         return true;
       })
       .catch(err => {
-        console.warn('Indices request failed, using high-quality fallback:', err);
-        this.setData({ marketIndices: FALLBACK_INDICES }, () => {
-          if (this.data.marketCollapsed) this.recomputeCollapsedItems();
-        });
+        console.warn(`Indices group ${g} failed:`, err);
         return false;
+      });
+
+    return Promise.all([fetchGroup('cn'), fetchGroup('hk'), fetchGroup('us')])
+      .then(results => {
+        if (!results.some(Boolean)) {
+          // 三组全败 → 兜底数据，确保预览始终可见
+          this.setData({ marketIndices: FALLBACK_INDICES }, () => {
+            if (this.data.marketCollapsed) this.recomputeCollapsedItems();
+          });
+          return false;
+        }
+        // 行情刷新成功（至少一组），记录数据新鲜度
+        app.setDataUpdatedAt();
+        this.setData({ dataUpdatedText: app.getDataUpdatedText() || '' });
+        return true;
       });
   },
 

@@ -128,3 +128,58 @@ test('fetchIndexQuotes：双源全败 → 返回 8 条 ok=false，不抛错', as
   assert.equal(rows.every((e) => !e.ok), true);
   assert.ok(rows.every((e) => e.price === null));
 });
+
+// ─── 市场分组（2026-12-01：哪个有数据哪个先出，分组独立竞速+缓存）───
+
+test('fetchIndexQuotes：分组 cn（A股5）独立竞速，仅返回 5 条', async () => {
+  marketService.__resetIndexCacheForTest();
+  globalThis.fetch = stubbedFetch({ tencent: true, sina: false });
+  const rows = await marketService.fetchIndexQuotes(true, 'cn');
+  assert.equal(rows.length, 5);
+  assert.equal(rows.every((e) => ['上证指数', '沪深300', '深证成指', '科创50', '创业板指'].includes(e.name)), true);
+  assert.equal(rows.every((e) => e.ok), true);
+  assert.equal(rows.find((e) => e.name === '上证指数').price, 3391.88);
+});
+
+test('fetchIndexQuotes：分组 hk/us 仅腾讯覆盖，新浪源不参与', async () => {
+  marketService.__resetIndexCacheForTest();
+  let sinaCalled = false;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('sinajs')) { sinaCalled = true; throw new Error('hk/us 分组不应请求新浪'); }
+    return stubbedFetch({ tencent: true, sina: false })(url);
+  };
+  const hk = await marketService.fetchIndexQuotes(true, 'hk');
+  assert.equal(hk.length, 1);
+  assert.equal(hk[0].name, '恒生科技');
+  assert.equal(hk[0].ok, true);
+  const us = await marketService.fetchIndexQuotes(true, 'us');
+  assert.equal(us.length, 2);
+  assert.equal(us.map((e) => e.name).join(','), '纳斯达克,标普500');
+  assert.equal(sinaCalled, false, 'hk/us 分组不得请求新浪');
+});
+
+test('fetchIndexQuotes：分组与全量缓存独立（cn 刷新不影响 all 缓存命中）', async () => {
+  marketService.__resetIndexCacheForTest();
+  let upstreamCalls = 0;
+  globalThis.fetch = async (url) => {
+    upstreamCalls += 1;
+    return stubbedFetch({ tencent: true, sina: true })(url);
+  };
+  const all = await marketService.fetchIndexQuotes(true);
+  assert.equal(all.length, 8);
+  const callsAfterAll = upstreamCalls;
+  const cn = await marketService.fetchIndexQuotes(true, 'cn');
+  assert.equal(cn.length, 5);
+  // cn 强制刷新走了独立缓存键，all 再次读取应命中缓存、不再发起上游请求
+  const allAgain = await marketService.fetchIndexQuotes(false);
+  assert.equal(allAgain.length, 8);
+  // cn 组同样含腾讯+新浪两源（2 次请求）；all 再次读取命中缓存、不再发起上游请求
+  assert.equal(upstreamCalls, callsAfterAll + 2, 'all 缓存命中后上游请求数不应再增加（cn 组竞速的 2 次除外）');
+});
+
+test('fetchIndexQuotes：非法 group 回退全量 8 条（兼容旧客户端）', async () => {
+  marketService.__resetIndexCacheForTest();
+  globalThis.fetch = stubbedFetch({ tencent: true, sina: false });
+  const rows = await marketService.fetchIndexQuotes(true, 'xx');
+  assert.equal(rows.length, 8);
+});

@@ -653,6 +653,10 @@
 
   let marketIndicesCache = { data: null, at: 0 };
   let marketIndicesTimer = null;
+  // 市场分组（与服务端 INDEX_GROUPS 一致）：cn=A股5、hk=恒生科技、us=美股2。
+  // 分组并行请求、哪组先到先渲染（2026-12-01：不等 8 个一起出）。
+  const MARKET_GROUPS = ['cn', 'hk', 'us'];
+  const MARKET_INDEX_ORDER = ['上证指数', '沪深300', '深证成指', '科创50', '创业板指', '恒生科技', '纳斯达克', '标普500'];
   async function loadMarketIndices(force) {
     const box = document.getElementById('market-indices');
     if (!box) return;
@@ -683,17 +687,36 @@
       }).join('');
     };
     const now = Date.now();
-    if (!force && marketIndicesCache.data && now - marketIndicesCache.at < 30000) {
-      render(marketIndicesCache.data, true);
+    // 本地 30s 内已有完整 8 指数 → 直接渲染，不重复请求
+    const cached = marketIndicesCache.data;
+    if (!force && cached && cached.length >= MARKET_INDEX_ORDER.length && now - marketIndicesCache.at < 30000) {
+      render(cached, true);
     } else {
-      try {
-        const res = await fetch('/api/market/indices' + (force ? '?refresh=1' : ''));
+      // 分组渐进渲染：任一组到达即按固定顺序重绘（其余组继续等待）
+      const merged = new Map();
+      if (cached && cached.length) cached.forEach(i => merged.set(i.name, i)); // 旧数据先上屏占位
+      const renderMerged = () => {
+        const list = MARKET_INDEX_ORDER.map(n => merged.get(n)).filter(Boolean);
+        if (list.length) render(list, true);
+      };
+      renderMerged();
+      const fetchGroup = async (g) => {
+        const res = await fetch('/api/market/indices?group=' + g + (force ? '&refresh=1' : ''));
+        if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
-        const indices = (data && data.indices) || [];
-        marketIndicesCache = { data: indices, at: Date.now() };
-        render(indices, true);
-      } catch (err) {
+        ((data && data.indices) || []).forEach(i => { if (i && i.name) merged.set(i.name, i); });
+        renderMerged();
+      };
+      const results = await Promise.allSettled(MARKET_GROUPS.map(fetchGroup));
+      const anyOk = results.some(r => r.status === 'fulfilled');
+      if (!anyOk) {
         render(null, false);
+      } else {
+        // 全部组结束后落缓存；缺组时缓存只含已有条目（下次仍会发分组请求补齐）
+        marketIndicesCache = {
+          data: MARKET_INDEX_ORDER.map(n => merged.get(n)).filter(Boolean),
+          at: Date.now()
+        };
       }
     }
     // 60 秒后自动刷新；页面已离开该模块则停止

@@ -768,9 +768,12 @@ async function handleFundApi(request, response, url) {
   }
 
   if (url.pathname === '/api/market/indices' && request.method === 'GET') {
-    const { fetchIndexQuotes } = require('../services/marketService');
+    // ?group=cn|hk|us → 该市场分组独立竞速返回（先到先渲染）；无/非法 group → 全部 8 个（兼容旧客户端）
+    const { fetchIndexQuotes, INDEX_GROUPS } = require('../services/marketService');
+    const groupParam = url.searchParams.get('group');
+    const group = groupParam && Object.prototype.hasOwnProperty.call(INDEX_GROUPS, groupParam) ? groupParam : undefined;
     const force = url.searchParams.get('refresh') === '1';
-    const indices = await fetchIndexQuotes(force);
+    const indices = await fetchIndexQuotes(force, group);
     sendJson(response, 200, { success: true, indices });
     return true;
   }
