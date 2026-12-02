@@ -1800,43 +1800,36 @@
       btn.classList.add('bp-active');
       btn.disabled = true;
       btn.setAttribute('aria-busy', 'true');
-      // 捕获按钮原色作为填充层颜色；透明底按钮回退为中性灰填充。
-      // 轨道叠加色按原色亮度自适应：深色按钮叠白、浅色按钮叠灰，保证未完成部分可辨。
-      // 2026-12-02：白色/浅色/透明底按钮（如详情抽屉「更新净值/更新持仓」）改用
-      // 网站标准蓝 #1764ff @ 10% 透明度作填充层（用户定版）——深色填充会压住深色文字，
-      // 10% 蓝既可辨又不影响按钮文字可读性；轨道透明（未完成部分保持按钮原色）。
-      let fillColor = '';
-      let trackBg = 'rgba(0,0,0,.08)';
-      let isLightButton = false;
+      // 2026-12-02（用户反馈定版）：五个按钮填充色统一 = 网站标准蓝 #1764ff，统一 0.6 置灰。
+      // 深色按钮（生成/同步持仓）：整面填充模式——白字在深色填充上可读，轨道白50%叠原色。
+      // 白色/透明按钮（刷新净值/更新净值/更新持仓）：整面实色填充会盖住蓝/黑文字（用户实测），
+      // 改「底边细条」模式——按钮保持白底与原文字色（完全可读），进度 = 底边 3px 实色蓝
+      // 从左往右推进，轨道 18% 蓝同样清晰可见；进度中观感仍与深色按钮同色系统一。
+      let isLight = false;
       try {
         const bg = (getComputedStyle(btn).backgroundColor || '').trim();
         const m = bg.match(/^rgba?\(([^)]+)\)$/);
         if (m) {
           const parts = m[1].split(',').map(s => parseFloat(s));
           const alpha = parts.length === 4 ? parts[3] : 1;
-          if (alpha > 0) {
-            fillColor = bg;
-            const bright = (parts[0] + parts[1] + parts[2]) / 3;
-            trackBg = bright < 200 ? 'rgba(255,255,255,.5)' : 'rgba(0,0,0,.08)';
-            isLightButton = bright >= 200;
-          } else {
-            isLightButton = true; // 透明底按钮视为白底
-          }
+          const bright = (parts[0] + parts[1] + parts[2]) / 3;
+          isLight = alpha === 0 || bright >= 200;
         } else {
-          isLightButton = true;
+          isLight = true; // 背景色不可解析（渐变等）按白底处理
         }
-      } catch (e) { /* 保持回退值 */ }
-      let fillBg;
-      if (isLightButton) {
-        fillBg = 'rgba(23,100,255,0.1)'; // 网站标准蓝 #1764ff @ 10%
-        trackBg = 'transparent';
-      } else {
-        fillBg = fillColor || 'rgba(0,0,0,.14)';
-      }
+      } catch (e) { /* 保持深色模式默认 */ }
+      btn.style.opacity = '0.6'; // 统一置灰（五个按钮一致）
       const w = Math.max(0, Math.min(100, pct == null ? 0 : pct));
-      btn.innerHTML = '<span class="bp-label">' + esc(label) + '</span>'
-        + '<span class="bp-track" style="background:' + trackBg + '"></span>'
-        + '<span class="bp-fill" style="width:' + w + '%;background:' + fillBg + '"></span>';
+      if (isLight) {
+        // top:auto 抵消 styles.css 中 .bp-track/.bp-fill 的 inset:0/top:0，细条贴底边
+        btn.innerHTML = '<span class="bp-label">' + esc(label) + '</span>'
+          + '<span class="bp-track" style="top:auto;height:3px;background:rgba(23,100,255,.18)"></span>'
+          + '<span class="bp-fill" style="top:auto;height:3px;width:' + w + '%;background:#1764ff"></span>';
+      } else {
+        btn.innerHTML = '<span class="bp-label">' + esc(label) + '</span>'
+          + '<span class="bp-track" style="background:rgba(255,255,255,.5)"></span>'
+          + '<span class="bp-fill" style="width:' + w + '%;background:#1764ff"></span>';
+      }
     },
     setPct(btn, pct) {
       if (!btn || btn.dataset.bpActive !== '1') return;
@@ -1891,6 +1884,7 @@
       delete btn.dataset.bpActive;
       btn.classList.remove('bp-active');
       btn.removeAttribute('aria-busy');
+      btn.style.opacity = ''; // 恢复统一置灰前的原透明度
       if (btn.dataset.bpIdleHtml !== undefined) btn.innerHTML = btn.dataset.bpIdleHtml;
       delete btn.dataset.bpIdleHtml;
       btn.disabled = false;
@@ -1915,6 +1909,8 @@
       [importBtn, overwriteBtn].forEach(btn => {
         if (!btn) return;
         btn.disabled = busy;
+        // 2026-12-02（用户定版）：五个按钮统一保留 0.6 置灰（含显示进度条的按钮），
+        // btnProgress.start/stop 也会设置/清除 opacity，两处值一致不冲突。
         btn.style.opacity = busy ? '0.6' : '';
         btn.style.cursor = busy ? 'not-allowed' : '';
       });
