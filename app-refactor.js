@@ -1911,28 +1911,6 @@
     // 2026-12-01（二轮）：真实进度——body 携带 jobId，服务端按真实节点写进度
     // （拉取第三方持仓 → 逐账户写入 → 更新同步状态），前端轮询换算 0-100。
     const bpJobId = 'bp-sync-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
-    const pollDone = (window.btnProgress && progressBtn)
-      ? window.btnProgress.poll(
-          progressBtn,
-          (window.FUND_API_BASE || window.location.origin) + '/api/task-progress?jobId=' + encodeURIComponent(bpJobId),
-          snap => {
-            if (snap.status === 'success') return 100;
-            const steps = {};
-            (snap.steps || []).forEach(s => { steps[s.key] = s.status; });
-            const cnt = snap.fundProgress || { done: 0, total: 0 };
-            const ratio = cnt.total > 0 ? cnt.done / cnt.total : 0;
-            // 2026-12-02（三轮）：拉取阶段也按真实可数子任务推进（逐账户拉取真实计数，
-            // 与「生成」按钮逐基金计数同一规范）——修复拉取第三方期间长时间停在 5% 的假停滞。
-            // 阶段权重：拉取 2→50（逐账户推进）、写入 50→95（逐账户推进）、更新状态 96→98。
-            if (steps.touch === 'done') return 98;
-            if (steps.persist === 'done') return 96;
-            if (steps.persist === 'running') return 50 + 45 * ratio;
-            if (steps.fetch === 'done') return 50;
-            if (steps.fetch === 'running') return cnt.total > 0 ? 2 + 48 * ratio : 2;
-            return 2;
-          }
-        )
-      : Promise.resolve('stopped');
     const setBusy = busy => {
       [importBtn, overwriteBtn].forEach(btn => {
         if (!btn) return;
@@ -1955,7 +1933,32 @@
     };
     // 防重复点击：任一同步进行中直接忽略
     if (importBtn && importBtn.disabled) return Promise.resolve();
+    // 2026-12-02（四轮）真 bug 根因：必须先 start（置 bpActive）再 poll。
+    // poll 首个 tick 同步执行，若此时 bpActive 尚未置位会立即 finish('stopped')——
+    // 轮询从未启动，进度条永远停在 0%（整面浅蓝轨道，无填充推进）。
     setBusy(true);
+    const pollDone = (window.btnProgress && progressBtn)
+      ? window.btnProgress.poll(
+          progressBtn,
+          (window.FUND_API_BASE || window.location.origin) + '/api/task-progress?jobId=' + encodeURIComponent(bpJobId),
+          snap => {
+            if (snap.status === 'success') return 100;
+            const steps = {};
+            (snap.steps || []).forEach(s => { steps[s.key] = s.status; });
+            const cnt = snap.fundProgress || { done: 0, total: 0 };
+            const ratio = cnt.total > 0 ? cnt.done / cnt.total : 0;
+            // 2026-12-02（三轮）：拉取阶段也按真实可数子任务推进（逐账户拉取真实计数，
+            // 与「生成」按钮逐基金计数同一规范）——修复拉取第三方期间长时间停在 5% 的假停滞。
+            // 阶段权重：拉取 2→50（逐账户推进）、写入 50→95（逐账户推进）、更新状态 96→98。
+            if (steps.touch === 'done') return 98;
+            if (steps.persist === 'done') return 96;
+            if (steps.persist === 'running') return 50 + 45 * ratio;
+            if (steps.fetch === 'done') return 50;
+            if (steps.fetch === 'running') return cnt.total > 0 ? 2 + 48 * ratio : 2;
+            return 2;
+          }
+        )
+      : Promise.resolve('stopped');
     // 一键同步是重操作（第三方 2~N 次请求 + 服务端写库），且 Render 免费实例空闲后会冷启动
     // （唤醒常需 30~60s）。沿用 providerApi 默认 20s 必然「同步超时」，故单独放宽到 90s。
     return providerApi(`/api/provider/${sourceName}/import`, {
