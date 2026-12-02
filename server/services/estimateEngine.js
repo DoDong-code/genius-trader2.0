@@ -179,42 +179,10 @@ function getYahooSymbol(stockCode) {
 }
 
 async function fetchHistoricalChange(stockCode, date, options = {}) {
-  const { stockSecIds, normalizeStockCode } = require('./marketService');
-  const rawCode = normalizeStockCode(stockCode);
-  const secids = stockSecIds(rawCode);
-  // 东京(.T)/韩国(.KS) Eastmoney 不可靠，跳过以免误查 A股同名代码
-  if (!/\.(T|KS)$/.test(rawCode)) {
-    for (const secid of secids) {
-      try {
-        const url = `http://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61&klt=101&fqt=1&end=20500101&lmt=15`;
-        // Phase 3.3-H：真实 fetch + 响应体缓冲（response.json()）经全局出站闸门，
-        // 钳制并发出站数量并避免大量响应体同时驻留内存（解 B/F/G）。
-        const fetched = await withLimit(async () => {
-          const response = await fetchWithTimeout(url, { timeout: 2000 });
-          if (!response.ok) return null;
-          return response.json();
-        });
-        if (!fetched) continue;
-        const json = fetched;
-        const klines = json?.data?.klines;
-        if (klines && klines.length > 0) {
-          for (const line of klines) {
-            const parts = line.split(',');
-            if (parts[0] === date) {
-              const pct = Number(parts[8]);
-              if (Number.isFinite(pct)) {
-                return pct / 100;
-              }
-            }
-          }
-        }
-      } catch (err) {
-        // ignore
-      }
-    }
-  }
+  // 2026-12-02：移除东财 push2his K 线直连（Render 出口 IP 被屏蔽，持续 HTTP 502），
+  // 历史涨跌幅直接走 Yahoo（query1 → query2 双 host 兜底）。
 
-  // Fallback 1: Yahoo Finance（query1 失败/无数据则回退 query2，提升 Render 出网鲁棒性，指令 F）
+  // Primary: Yahoo Finance（query1 失败/无数据则回退 query2，提升 Render 出网鲁棒性，指令 F）
   try {
     const symbol = getYahooSymbol(stockCode);
     let json = null;

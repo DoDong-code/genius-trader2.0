@@ -324,40 +324,32 @@ test('buildAnalysisPortfolio：前十大重仓摘要与重合明细从 fund_hold
 });
 
 // ---------------------------------------------------------------------------
-// marketService f43 精度（fltt=2 直读，禁止 /100 放大 ETF 价格）
+// marketService 个股行情：2026-12-02 起东财 push2 全链路下线（Render 出口 IP 被屏蔽），
+// fetchStockQuote 直接走 Yahoo；东财 fltt=2 用例随 push2 移除废弃。
 // ---------------------------------------------------------------------------
 const realFetch = globalThis.fetch;
-function stubFetchOnce(respond) {
+
+test.afterEach(() => { globalThis.fetch = realFetch; });
+
+test('fetchStockQuote：个股路径不再请求东财，直接走 Yahoo', async () => {
   const calls = [];
-  globalThis.fetch = async (url, options) => {
+  globalThis.fetch = async (url) => {
     calls.push(String(url));
+    if (String(url).includes('eastmoney')) {
+      throw new Error('eastmoney must not be called for stock quotes');
+    }
     return {
       ok: true,
       status: 200,
       headers: { get: () => 'application/json' },
-      text: async () => respond(String(url))
+      text: async () => JSON.stringify({ chart: { result: [{ meta: { symbol: '600519.SS', shortName: '贵州茅台', regularMarketPrice: 1329.0, chartPreviousClose: 1300.0 } }] } })
     };
   };
-  return calls;
-}
-test.afterEach(() => { globalThis.fetch = realFetch; });
-
-test('fetchStockQuote：fltt=2 下 ETF 3 位小数价格直读不放大', async () => {
-  const calls = stubFetchOnce((url) => {
-    assert.ok(url.includes('fltt=2'), `请求必须带 fltt=2，实际 ${url}`);
-    return JSON.stringify({ data: { f12: '159915', f14: '创业板ETF易方达', f43: 2.789, f57: '159915', f58: '创业板ETF易方达', f170: -0.61 } });
-  });
-  const q = await marketService.fetchStockQuote('159915');
-  assert.ok(calls.length >= 1);
-  assert.equal(q.price, 2.789);              // 旧逻辑 /100 会得出 27.89（10 倍污染）
-  assert.ok(Math.abs(q.change_percent - -0.0061) < 1e-9); // -0.61% → 小数比例
-});
-
-test('fetchStockQuote：fltt=2 下股票 2 位小数价格同样直读', async () => {
-  stubFetchOnce(() => JSON.stringify({ data: { f12: '600519', f14: '贵州茅台', f43: 1329.00, f57: '600519', f58: '贵州茅台', f170: 1.22 } }));
   const q = await marketService.fetchStockQuote('600519');
-  assert.equal(q.price, 1329.00);            // 旧逻辑 /100 会得出 13.29
-  assert.ok(Math.abs(q.change_percent - 0.0122) < 1e-9);
+  assert.equal(calls.some(u => u.includes('eastmoney')), false, '个股行情不得请求东财 push2');
+  assert.equal(q.price, 1329.0);
+  assert.ok(Math.abs(q.change_percent - (1329.0 / 1300.0 - 1)) < 1e-9);
+  assert.equal(q.source, 'yahoo');
 });
 
 // 2026-11-30：fetchIndexQuotes 的东财 fltt=2 用例随"指数去东财、改腾讯+新浪双源竞速"移除，

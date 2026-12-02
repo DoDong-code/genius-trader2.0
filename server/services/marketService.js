@@ -2,10 +2,9 @@ const EASTMONEY_FUND = 'https://fund.eastmoney.com';
 const EASTMONEY_FUND_API = 'https://api.fund.eastmoney.com';
 const EASTMONEY_FUND_ESTIMATE = 'https://fundgz.1234567.com.cn';
 const EASTMONEY_FUND_ARCHIVES = 'https://fundf10.eastmoney.com';
-const EASTMONEY_STOCK_API = 'https://push2.eastmoney.com';
-const EASTMONEY_STOCK_DELAY_API = 'https://push2delay.eastmoney.com';
-const EASTMONEY_STOCK_HIS_API = 'https://push2his.eastmoney.com';
-const EASTMONEY_STOCK_HIS_DELAY_API = 'https://push2hisdelay.eastmoney.com';
+// 2026-12-02：东财 push2（push2/push2delay/push2his/push2hisdelay）对 Render 海外出口 IP
+// 持续 HTTP 502（2026-11-27 实测确认），个股行情/历史 K 线路径整体移除东财（用户决策）。
+// fund.eastmoney（净值 f10 / pingzhongdata / fundf10 持仓）域名不同、仍可用，保留为官方净值源。
 
 // Phase 3.3-H：全局出站并发闸门（钳制同时进行的 fetch 数量，解 OOM 主因 B/F/G）。
 const { withLimit } = require('./concurrencyLimit');
@@ -454,11 +453,6 @@ function toYahooSymbol(code) {
   return null;
 }
 
-// Eastmoney push2 仅可靠支持 A股/港股/美股；东京(.T)与韩国(.KS)走 Yahoo。
-function isEastmoneyUnsupported(rawCode) {
-  return /\.(T|KS)$/.test(normalizeStockCode(rawCode));
-}
-
 function stockSecIds(code) {
   let input = String(code || '').trim().toUpperCase();
   if (ALPHANUMERIC_MAPPING[input]) {
@@ -490,69 +484,22 @@ function stockSecIds(code) {
   return [stockSecId(input)];
 }
 
-async function fetchStockPayload(secid, options = {}) {
-  let lastError;
-  // attempts/timeout 可调（默认保持 2 次 × 8s；指数行情用收紧预算避免拖慢接口）
-  const attempts = Number.isFinite(Number(options.attempts)) ? Number(options.attempts) : 2;
-  const timeout = Number.isFinite(Number(options.timeout)) ? Number(options.timeout) : 8000;
-  for (const base of [EASTMONEY_STOCK_API, EASTMONEY_STOCK_DELAY_API]) {
-    const url = new URL('/api/qt/stock/get', base);
-    url.searchParams.set('secid', secid);
-    url.searchParams.set('ut', 'bd1d9ddb04089700cf9c27f6f7426281');
-    url.searchParams.set('invt', '2');
-    // fltt=2：价格/涨跌幅字段直接返回格式化浮点（东财官网自用参数）。
-    // 实测（2026-10-16）：510300 → f43=4.236、159915 → f43=2.789、f170=-0.61（%）。
-    // 旧逻辑对原始整数 f43 硬编码 /100，对 3 位小数报价的 ETF（510/51x/15x 等）
-    // 会放大 10 倍并污染基准序列（生产事故 7.391442 的根因），故改为 fltt=2 直读。
-    url.searchParams.set('fltt', '2');
-    url.searchParams.set('fields', 'f12,f14,f43,f57,f58,f170');
-    try {
-      return JSON.parse(await fetchText(url, {
-        accept: 'application/json,*/*',
-        referer: 'https://quote.eastmoney.com/',
-        attempts,
-        timeout
-      }));
-    } catch (error) {
-      lastError = error;
-    }
-  }
-  throw lastError;
-}
-
 async function fetchStockQuote(code) {
+  // 2026-12-02：移除东财 push2 实时行情（Render 出口 IP 被屏蔽，每次请求 502 重试
+  // 反复占闸门并堆积未完成请求），个股行情统一走 Yahoo。
+  // toYahooSymbol 覆盖 A股(.SS/.SZ)/港股(.HK)/美股(ticker)/日韩(.T/.KS)。
   const normalized = normalizeStockCode(code);
-  // 东京(.T)/韩国(.KS) Eastmoney 不可靠，直接走 Yahoo，避免误查 A股同名代码
-  if (!isEastmoneyUnsupported(normalized)) {
-    for (const secid of stockSecIds(normalized)) {
-      try {
-        const payload = await fetchStockPayload(secid);
-        const data = payload?.data;
-        if (!data) continue;
-        return {
-          stock_code: String(data.f12 || normalized),
-          stock_name: data.f14 || data.f58 || null,
-          price: Number.isFinite(Number(data.f43)) ? Number(data.f43) : null,
-          // fltt=2 后 f170 已是百分数（如 -0.61 表示 -0.61%），转小数比例
-          change_percent: Number.isFinite(Number(data.f170)) ? Number(data.f170) / 100 : null,
-          source: payload?.rt === 4 ? 'push2-delay' : 'push2'
-        };
-      } catch (error) {
-        console.warn(`[marketService] Failed to fetch stock quote for secid ${secid}:`, error.message);
-      }
-    }
+  // 兼容偶发传入的 secid 格式（如 1.600519 / 105.MSFT），与 stockSecIds 同样剥离市场前缀
+  const secidMatch = String(normalized).match(/^\d{1,3}\.(\d{4,6})$/);
+  const symbolInput = secidMatch ? secidMatch[1] : normalized;
+  const yf = toYahooSymbol(symbolInput);
+  if (!yf) return null;
+  try {
+    return await fetchStockQuoteYahoo(yf);
+  } catch (error) {
+    console.warn(`[marketService] Failed to fetch Yahoo quote for ${yf}:`, error.message);
+    return null;
   }
-  // Yahoo Finance 兜底（东京/韩国必走此路；其余市场失败时也兜底）
-  const yf = toYahooSymbol(normalized);
-  if (yf) {
-    try {
-      const q = await fetchStockQuoteYahoo(yf);
-      if (q) return q;
-    } catch (error) {
-      console.warn(`[marketService] Failed to fetch Yahoo quote for ${yf}:`, error.message);
-    }
-  }
-  return null;
 }
 
 async function fetchStockQuoteYahoo(yfSymbol) {
@@ -697,72 +644,6 @@ async function fetchStockHistorySina(code, days) {
   }));
 }
 
-// 数据源 3：东方财富历史 K 线（保留为最后的 fallback；Render 公网常返回首页 HTML，需识别为失败）
-async function fetchStockHistoryEastmoney(code, days, secid) {
-  const begDate = new Date(Date.now() - days * 86400000);
-  const beg = shanghaiDateString(begDate.getTime()).replace(/-/g, '');
-  const endpoints = [
-    ['push2his', EASTMONEY_STOCK_HIS_API],
-    ['push2hisdelay', EASTMONEY_STOCK_HIS_DELAY_API]
-  ];
-  let lastError = null;
-  let lastEmptyReason = null;
-  for (const [baseName, base] of endpoints) {
-    try {
-      const url = new URL('/api/qt/stock/kline/get', base);
-      url.searchParams.set('secid', secid);
-      url.searchParams.set('ut', 'fa5fd1943c7b386f172d6893dbfba10b');
-      url.searchParams.set('fields1', 'f1,f2,f3,f4,f5,f6');
-      url.searchParams.set('fields2', 'f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61');
-      url.searchParams.set('klt', '101'); // 日 K
-      url.searchParams.set('fqt', '1');   // 前复权
-      url.searchParams.set('beg', beg);   // 历史开始日期
-      url.searchParams.set('end', '20500101');
-      url.searchParams.set('lmt', String(days));
-      const meta = await fetchText(url, {
-        accept: 'application/json,*/*',
-        referer: 'https://quote.eastmoney.com/',
-        userAgent: 'Mozilla/5.0',
-        attempts: 2,
-        timeout: 8000,
-        returnMeta: true
-      });
-      const text = meta.text;
-      // 东方财富在 Render 公网常返回首页 HTML（非 JSON），必须识别为失败，不得解析、不得当空数据
-      const trimmedText = String(text || '').trimStart();
-      if (/^<!DOCTYPE html|^<html/i.test(trimmedText)) {
-        console.warn(`[stock-history] source=eastmoney status=failed reason=html_response endpoint=${baseName}`);
-        lastEmptyReason = `[${baseName}] html_response`;
-        continue;
-      }
-      const payload = parseJsonp(text) || safeJsonParse(text);
-      const data = payload && payload.data;
-      const klines = data && data.klines;
-      if (!Array.isArray(klines) || klines.length === 0) {
-        const reason = payload && payload.rc !== 0 ? `rc=${payload.rc}` : 'data.klines 为空或缺失';
-        const respText = String(text || '');
-        console.warn(`[stock-history-debug] secid=${secid} status=200 content-type=${meta.contentType} response_length=${respText.length} response_prefix=${respText.slice(0, 300)}`);
-        console.warn(`[stock-history] source=eastmoney secid=${secid} endpoint=${baseName} status=200 error=${reason}`);
-        lastEmptyReason = `[${baseName}] ${reason}`;
-        continue;
-      }
-      // 东方财富 kline 字段：f51=日期, f52=开, f53=收, f54=高, f55=低, f56=成交量, f57=成交额, f59=涨跌幅(百分比)
-      return klines.map(line => {
-        const p = String(line).split(',');
-        return {
-          date: p[0], open: p[1], close: p[2], high: p[3], low: p[4], volume: p[5], amount: p[6],
-          change_percent: p[8] !== undefined ? Number(p[8]) / 100 : undefined // 东方财富给百分比，转小数
-        };
-      });
-    } catch (error) {
-      console.warn(`[stock-history] source=eastmoney secid=${secid} endpoint=${baseName} status=error error=${error.message}`);
-      lastError = error;
-    }
-  }
-  const errMsg = lastEmptyReason || (lastError && lastError.message) || '东方财富无可用历史行情';
-  throw new Error(errMsg);
-}
-
 // Yahoo Historical（港美日韩 fallback；A股绝不用 Yahoo）。
 // 复用 fetchStockQuoteYahoo 的请求/解析基础设施；返回统一历史记录格式（date/open/close/high/low/volume/amount）。
 async function fetchStockHistoryYahoo(yfSymbol, days) {
@@ -855,11 +736,11 @@ async function fetchStockHistoryNasdaq(ticker, days) {
 
 /**
  * 获取个股历史日 K 线（用于校准所需的 stock_price 历史行情）。
- * 多数据源 fallback（Phase 3.17-E 起按市场路由）：
- * - A股（6 位数字）：tencent → sina → eastmoney（不变，绝不进 Yahoo/Nasdaq）
- * - 港股（5 位纯数字）：tencent-hk(hk<code>) → eastmoney(116.xxxxx) → yahoo
- * - 美股（字母 ticker）：nasdaq → eastmoney(105./106./107.) → yahoo
- * - 日韩（.T/.KS，含 000660/285A/JP3236330001）：跳过三源只走 Yahoo（杜绝跨市场误同步）
+ * 多数据源 fallback（2026-12-02 起 push2 全链路下线，按市场路由）：
+ * - A股（6 位数字）：tencent → sina（不变，绝不进 Yahoo/Nasdaq）
+ * - 港股（5 位纯数字）：tencent-hk(hk<code>) → yahoo
+ * - 美股（字母 ticker）：nasdaq → yahoo
+ * - 日韩（.T/.KS，含 000660/285A/JP3236330001）：只走 Yahoo（杜绝跨市场误同步）
  * 任一可用即返回；全部失败返回 records:[]（绝不伪造）。
  * 返回 { records: [{ stock_code, date, open, close, high, low, volume, amount, price, change_percent }], source, secid }。
  * - price 始终 = 收盘价（与 stockPrice upsert 契约一致）；change_percent 存小数（1.23% => 0.0123）。
@@ -881,18 +762,15 @@ async function fetchStockHistory(code, options = {}) {
   if (isAStock) {
     sources.push(
       { name: 'tencent', run: () => fetchStockHistoryTencent(code, days) },
-      { name: 'sina', run: () => fetchStockHistorySina(code, days) },
-      { name: 'eastmoney', run: () => fetchStockHistoryEastmoney(code, days, secids[0]) }
+      { name: 'sina', run: () => fetchStockHistorySina(code, days) }
     );
   } else if (isHkStock) {
     sources.push(
-      { name: 'tencent-hk', run: () => fetchStockHistoryTencentHk(code, days) },
-      { name: 'eastmoney', run: () => fetchStockHistoryEastmoney(code, days, secids[0]) }
+      { name: 'tencent-hk', run: () => fetchStockHistoryTencentHk(code, days) }
     );
   } else if (isUsStock) {
     sources.push(
-      { name: 'nasdaq', run: () => fetchStockHistoryNasdaq(code, days) },
-      { name: 'eastmoney', run: () => fetchStockHistoryEastmoney(code, days, secids[0]) }
+      { name: 'nasdaq', run: () => fetchStockHistoryNasdaq(code, days) }
     );
   }
   // Yahoo Historical fallback：仅港美日韩（A股 6 位数字绝不用 Yahoo）
