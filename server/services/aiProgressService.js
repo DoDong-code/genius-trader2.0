@@ -142,6 +142,11 @@ function updateFundProgress(jobId, event) {
   if (!job) return;
   const fp = job.fundProgress;
   if (event && event.type === 'init') {
+    // 2026-12-02：init 重置计数——同一 job 的可数子任务按阶段复用（如同步持仓：
+    // 拉取阶段=逐账户拉取计数，写入阶段=逐账户写入计数），每个阶段 init 一次。
+    // 此前不重置，按钮任务第二阶段会从上一阶段的 done 续跑导致百分比虚高。
+    fp.done = 0;
+    fp.failed = 0;
     fp.total = Math.max(0, Number(event.total) || 0);
     return;
   }

@@ -1802,8 +1802,12 @@
       btn.setAttribute('aria-busy', 'true');
       // 捕获按钮原色作为填充层颜色；透明底按钮回退为中性灰填充。
       // 轨道叠加色按原色亮度自适应：深色按钮叠白、浅色按钮叠灰，保证未完成部分可辨。
+      // 2026-12-02：白色/浅色/透明底按钮（如详情抽屉「更新净值/更新持仓」）改用
+      // 网站标准蓝 #1764ff @ 10% 透明度作填充层（用户定版）——深色填充会压住深色文字，
+      // 10% 蓝既可辨又不影响按钮文字可读性；轨道透明（未完成部分保持按钮原色）。
       let fillColor = '';
       let trackBg = 'rgba(0,0,0,.08)';
+      let isLightButton = false;
       try {
         const bg = (getComputedStyle(btn).backgroundColor || '').trim();
         const m = bg.match(/^rgba?\(([^)]+)\)$/);
@@ -1814,10 +1818,21 @@
             fillColor = bg;
             const bright = (parts[0] + parts[1] + parts[2]) / 3;
             trackBg = bright < 200 ? 'rgba(255,255,255,.5)' : 'rgba(0,0,0,.08)';
+            isLightButton = bright >= 200;
+          } else {
+            isLightButton = true; // 透明底按钮视为白底
           }
+        } else {
+          isLightButton = true;
         }
       } catch (e) { /* 保持回退值 */ }
-      const fillBg = fillColor || 'rgba(0,0,0,.14)';
+      let fillBg;
+      if (isLightButton) {
+        fillBg = 'rgba(23,100,255,0.1)'; // 网站标准蓝 #1764ff @ 10%
+        trackBg = 'transparent';
+      } else {
+        fillBg = fillColor || 'rgba(0,0,0,.14)';
+      }
       const w = Math.max(0, Math.min(100, pct == null ? 0 : pct));
       btn.innerHTML = '<span class="bp-label">' + esc(label) + '</span>'
         + '<span class="bp-track" style="background:' + trackBg + '"></span>'
@@ -1905,11 +1920,15 @@
             const steps = {};
             (snap.steps || []).forEach(s => { steps[s.key] = s.status; });
             const cnt = snap.fundProgress || { done: 0, total: 0 };
-            if (steps.touch === 'done') return 95;
-            if (steps.persist === 'done') return 90;
-            if (steps.persist === 'running') return 60 + 30 * (cnt.total > 0 ? cnt.done / cnt.total : 0);
-            if (steps.fetch === 'done') return 60;
-            if (steps.fetch === 'running') return 5;
+            const ratio = cnt.total > 0 ? cnt.done / cnt.total : 0;
+            // 2026-12-02（三轮）：拉取阶段也按真实可数子任务推进（逐账户拉取真实计数，
+            // 与「生成」按钮逐基金计数同一规范）——修复拉取第三方期间长时间停在 5% 的假停滞。
+            // 阶段权重：拉取 2→50（逐账户推进）、写入 50→95（逐账户推进）、更新状态 96→98。
+            if (steps.touch === 'done') return 98;
+            if (steps.persist === 'done') return 96;
+            if (steps.persist === 'running') return 50 + 45 * ratio;
+            if (steps.fetch === 'done') return 50;
+            if (steps.fetch === 'running') return cnt.total > 0 ? 2 + 48 * ratio : 2;
             return 2;
           }
         )
@@ -3005,8 +3024,11 @@
     }
     if (!panel) {
       const anchor = document.querySelector('.ai-ask-actions');
+      // 2026-12-02 修复布局跳动：面板必须插到「输入行整行」之后（.ai-ask-actions 的父级
+      // 是 flex-wrap 输入行），而不是按钮组之后——否则面板成为输入行的 flex 兄弟，
+      // 首次点击「诊断」时挤在按钮右侧（截图 bug），视图重渲染后才落回下方。
       if (anchor && anchor.parentElement) {
-        anchor.insertAdjacentHTML('afterend', html);
+        anchor.parentElement.insertAdjacentHTML('afterend', html);
       } else {
         return;
       }

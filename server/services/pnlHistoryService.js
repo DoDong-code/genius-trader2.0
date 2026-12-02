@@ -22,6 +22,72 @@ const { getHistory } = require('./navService');
 /** 默认还原窗口（交易日天数，约 1.5 年），env 可调；上限 1000 防止超大体量 */
 const PNL_HISTORY_LIMIT = Math.min(Math.max(Number(process.env.PNL_HISTORY_LIMIT || 400), 20), 1000);
 
+// ── QDII（美股/港股）净值交易日归属（2026-12-02 用户定版）──
+// QDII 基金净值日 T 对应境外上一交易日行情，且净值公布在下一国内交易日 → 日历上该笔
+// 涨跌应归属到「下一国内交易日」。例：12.1 格 = 国内基金 12.1 净值收益 + 美股科技基金
+// 11.27（周五）美股收益（净值日 11.30 的涨跌前移一格）。境外休市（如美国感恩节）当日
+// 净值不涨不跌，收益自然为 0，无需额外剔除。
+const CN_HOLIDAYS = new Set([
+  // 中国大陆休市日（与 Web status-clock.js isTradingDay 同一清单，每年需更新）
+  '2026-01-01', '2026-01-02',
+  '2026-02-16', '2026-02-17', '2026-02-18', '2026-02-19', '2026-02-20', '2026-02-23', '2026-02-24',
+  '2026-04-06',
+  '2026-05-01', '2026-05-04', '2026-05-05',
+  '2026-06-19',
+  '2026-09-25',
+  '2026-10-01', '2026-10-02', '2026-10-05', '2026-10-06', '2026-10-07'
+]);
+
+function isQdiiFundType(fundType) {
+  // QDII-混合偏股 / QDII-普通股票 / 指数型-海外股票（恒生科技等海外指数联接）均按境外交易日归属
+  return /QDII|海外/i.test(String(fundType || ''));
+}
+
+function isoToUtcDate(iso) {
+  const [y, m, d] = String(iso).split('-').map(Number);
+  return new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+}
+
+/** 严格晚于 iso 的下一个国内交易日（跳过周末与节假日；节假日清单未覆盖的年份仅跳周末） */
+function nextTradingDayIso(iso) {
+  const d = isoToUtcDate(iso);
+  for (;;) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    const dow = d.getUTCDay();
+    if (dow === 0 || dow === 6) continue;
+    if (CN_HOLIDAYS.has(d.toISOString().slice(0, 10))) continue;
+    return d.toISOString().slice(0, 10);
+  }
+}
+
+function shanghaiTodayIso() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date());
+}
+
+/**
+ * QDII 净值点序列按「下一国内交易日」前移归属：
+ * - 目标日超过今日（净值日期=今日、今晚才公布）则保持原日期，避免日历出现未来日期；
+ * - 目标日与前一归属日冲突时合并净值点（保留最新 nav，两段涨跌合并为一段），
+ *   Σ日收益总额严格不变，仅该日粒度合并（该情形仅在当日净值已出时出现，极罕见）。
+ */
+function shiftQdiiPoints(points) {
+  const today = shanghaiTodayIso();
+  const out = [];
+  for (const p of points) {
+    let target = nextTradingDayIso(p.date);
+    if (target > today) target = p.date;
+    const last = out[out.length - 1];
+    if (last && last.date === target) {
+      last.nav = p.nav;
+    } else {
+      out.push({ date: target, nav: p.nav });
+    }
+  }
+  return out;
+}
+
 function isSixDigitCode(code) {
   return /^\d{6}$/.test(String(code || ''));
 }
@@ -42,6 +108,19 @@ async function loadFundSeries(userId, accountName, limit) {
   const warnings = [];
   if (!funds.length) return { found: true, perFund: [], warnings };
 
+  // QDII/海外基金识别（fund 表 fund_type 含 QDII 或「海外」）：
+  // 此类基金净值涨跌归属到下一国内交易日（对应境外上一交易日行情，节假日自动顺延）。
+  // 类型表读取失败时按非 QDII 处理（fail-safe，不改变原口径）。
+  const qdiiCodes = new Set();
+  try {
+    const { all } = require('../database/dbAsync');
+    const typeRows = await all('SELECT fund_code, fund_type FROM fund');
+    for (const r of (typeRows || [])) {
+      if (isQdiiFundType(r.fund_type)) qdiiCodes.add(String(r.fund_code));
+    }
+  } catch (e) { /* 读取失败按非 QDII 处理 */ }
+  const hasQdii = funds.some(f => qdiiCodes.has(String(f.code)));
+
   const perFund = [];
   for (const f of funds) {
     let rows = null;
@@ -58,7 +137,9 @@ async function loadFundSeries(userId, accountName, limit) {
       warnings.push(`${f.name || f.code}: 官方净值历史不足，未纳入还原`);
       continue;
     }
-    const lastNav = points[points.length - 1].nav;
+    // QDII（美股/港股）：净值点日期前移到下一国内交易日（2026-12-02 用户定版，见文件头说明）
+    const shiftedPoints = qdiiCodes.has(String(f.code)) ? shiftQdiiPoints(points) : points;
+    const lastNav = shiftedPoints[shiftedPoints.length - 1].nav;
     const shares = Number(f.amount) / lastNav; // 近似份额还原（口径见文件头注释）
     // 成本锚点（2026-12-01）：建仓净值 navP = cost / shares（= cost×lastNav/amount）。
     // 有锚点的基金，绝对累计 cumAbs(t) = shares×(nav(t) − navP) = 市值(t) − 成本，
@@ -68,15 +149,18 @@ async function loadFundSeries(userId, accountName, limit) {
     const cost = Number.isFinite(costDirect) && costDirect > 0 ? costDirect
       : (Number.isFinite(costBasis) && costBasis > 0 ? costBasis : null);
     const navP = cost !== null ? cost / shares : null;
-    const navMap = new Map(points.map(p => [p.date, p.nav]));
+    const navMap = new Map(shiftedPoints.map(p => [p.date, p.nav]));
     // 每个日期的前一个净值点（严格早于该日期；缺日不插值，取最近一个更早点）
     const prevMap = new Map();
     let prevNav = null;
-    for (const p of points) {
+    for (const p of shiftedPoints) {
       prevMap.set(p.date, prevNav);
       prevNav = p.nav;
     }
-    perFund.push({ code: String(f.code), name: String(f.name || f.code), shares, navMap, prevMap, points, cost, navP });
+    perFund.push({ code: String(f.code), name: String(f.name || f.code), shares, navMap, prevMap, points: shiftedPoints, cost, navP });
+  }
+  if (hasQdii) {
+    warnings.push('QDII/海外基金（美股、港股）的净值涨跌已归属到下一国内交易日（对应境外上一交易日行情，境外节假日休市当日收益为 0、自动顺延）');
   }
   return { found: true, perFund, warnings };
 }
@@ -250,4 +334,4 @@ async function buildPnlDetail(userId, accountName, from, to) {
   };
 }
 
-module.exports = { buildPnlHistory, buildPnlDetail, PNL_HISTORY_LIMIT };
+module.exports = { buildPnlHistory, buildPnlDetail, PNL_HISTORY_LIMIT, nextTradingDayIso, shiftQdiiPoints, isQdiiFundType };

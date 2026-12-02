@@ -70,16 +70,21 @@ function buildFund(holding, options = {}) {
  * 归一化养基宝数据
  * provider.fetchAccounts() → [{account_id, name}]
  * provider.fetchHoldings(accountId) → [{fund_code, fund_name, share, nav, amount, earnings, operation_date}]
+ * @param {Function} [onAccountFetched] 拉取进度回调（delta, total）——delta=本次新完成的账户数，
+ *        total=账户总数（按钮真实进度用；逐账户拉取 delta=1，一次性全量拉取 delta=total）
  */
-async function normalizeYangjibao(provider) {
+async function normalizeYangjibao(provider, onAccountFetched) {
   const rawAccounts = await provider.fetchAccounts();
+  if (typeof onAccountFetched === 'function') onAccountFetched(0, rawAccounts.length);
   const accounts = [];
-  for (const rawAccount of rawAccounts) {
+  for (let i = 0; i < rawAccounts.length; i++) {
+    const rawAccount = rawAccounts[i];
     const holdings = await provider.fetchHoldings(rawAccount.account_id);
     accounts.push({
       name: `${PARENT_PREFIX.yangjibao}-${rawAccount.name}`,
       funds: holdings.map(holding => buildFund(holding, { preferSourceNav: true })).filter(f => f.code)
     });
+    if (typeof onAccountFetched === 'function') onAccountFetched(1, rawAccounts.length);
   }
   return accounts;
 }
@@ -88,9 +93,12 @@ async function normalizeYangjibao(provider) {
  * 归一化小倍养基数据（按 accountId 分组，无分组归入默认账户）
  * provider.fetchAccounts() → [{account_id, name}]
  * provider.fetchHoldings() → [{..., account_id}]
+ * @param {Function} [onAccountFetched] 拉取进度回调（delta, total）——一次性拉全量，
+ *        全部账户数据随该单次请求到位，故完成后按 delta=total 一次性上报。
  */
-async function normalizeXiaobeiyangji(provider) {
+async function normalizeXiaobeiyangji(provider, onAccountFetched) {
   const rawAccounts = await provider.fetchAccounts();
+  if (typeof onAccountFetched === 'function') onAccountFetched(0, rawAccounts.length);
   const accountNameMap = new Map();
   for (const acc of rawAccounts) {
     const key = acc.account_id || '';
@@ -98,6 +106,7 @@ async function normalizeXiaobeiyangji(provider) {
   }
 
   const holdings = await provider.fetchHoldings();
+  if (typeof onAccountFetched === 'function') onAccountFetched(rawAccounts.length, rawAccounts.length);
   const groups = new Map();
   for (const holding of holdings) {
     const key = holding.account_id || '';
@@ -119,18 +128,19 @@ async function normalizeXiaobeiyangji(provider) {
 /**
  * 统一入口
  * @param {object} provider 已登录的 Provider 实例
+ * @param {Function} [onAccountFetched] 逐账户拉取进度回调（done, total），additive
  * @returns {Promise<{provider: string, accounts: Array}>}
  */
-async function normalizeProviderAccounts(provider) {
+async function normalizeProviderAccounts(provider, onAccountFetched) {
   if (!provider || !provider.sourceName) throw new Error('无效的数据源');
   let accounts;
   if (provider.sourceName === 'yangjibao') {
-    accounts = await normalizeYangjibao(provider);
+    accounts = await normalizeYangjibao(provider, onAccountFetched);
   } else if (provider.sourceName === 'xiaobeiyangji') {
-    accounts = await normalizeXiaobeiyangji(provider);
+    accounts = await normalizeXiaobeiyangji(provider, onAccountFetched);
   } else {
     // 通用兜底：有 fetchAccounts/fetchHoldings(accountId) 的平台按养基宝模式处理
-    accounts = await normalizeYangjibao(provider);
+    accounts = await normalizeYangjibao(provider, onAccountFetched);
   }
   return {
     provider: provider.sourceName,

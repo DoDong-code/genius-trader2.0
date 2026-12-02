@@ -32,8 +32,10 @@ button{min-width:1em}
 .asm-strategy-head:hover .asm-eyebrow{color:#0e5edb}
 .asm-strategy-arrow{font-size:12px;color:#1764ff;transition:transform .2s ease;line-height:1}
 .asm-strategy.asm-strategy-open .asm-strategy-arrow{transform:rotate(180deg)}
-.asm-strategy .asm-strategy-text{display:none;margin:8px 0 0;font-size:15px;font-weight:600;color:#1d1d1f;line-height:1.55}
-.asm-strategy.asm-strategy-open .asm-strategy-text{display:block}
+/* 2026-12-02 用户定版：折叠=只显示「今日整体策略」框（含策略一句话，红框）；
+   展开后其后的详情模块（今日重点操作/暂不操作/组合风险/做T机会，蓝框）才出现 */
+.asm-strategy .asm-strategy-text{display:block;margin:8px 0 0;font-size:15px;font-weight:600;color:#1d1d1f;line-height:1.55}
+.asm-strategy:not(.asm-strategy-open) ~ .asm-section{display:none}
 .asm-eyebrow{display:inline-block;font-size:12px;font-weight:700;color:#1764ff;letter-spacing:.04em;margin-bottom:6px}
 .asm-strategy .asm-eyebrow{margin-bottom:0}
 .asm-section{padding:2px 2px 0}

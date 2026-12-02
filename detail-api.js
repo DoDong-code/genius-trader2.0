@@ -624,6 +624,26 @@
         else { recordRefreshBtn.disabled = true; recordRefreshBtn.textContent = '更新中…'; }
         let bpOk = false;
         try {
+          // 2026-12-02（用户定版）：「更新净值」先检查历史净值日期——轻量上游探针
+          // （?navLatest=1，服务端只读上游最近几条净值，不写库）。库内已含上游最新净值
+          // → 无需更新，按钮快速铺满后提示；有缺口 → 才走 refresh=1 补足。
+          // 探针失败（网络抖动等）按「需更新」处理，回落到原有刷新流程，不阻塞功能。
+          if (record === 'nav') {
+            const probe = await fetch(`${getApiBase()}/api/fund/${fund.code}?navLatest=1`)
+              .then(r => r.json()).catch(() => null);
+            if (probe && probe.success && probe.upstreamLatestDate && probe.localLatestDate
+                && String(probe.upstreamLatestDate) <= String(probe.localLatestDate)) {
+              if (window.btnProgress && window.btnProgress.isActive(recordRefreshBtn)) {
+                window.btnProgress.setPct(recordRefreshBtn, 100);
+                await new Promise(r => setTimeout(r, 350)); // 让 100% 填充可见
+                window.btnProgress.stop(recordRefreshBtn);
+              }
+              if (typeof window.showToast === 'function') {
+                window.showToast(`历史净值已最新（${probe.localLatestDate}），无需更新`, 'success');
+              }
+              return;
+            }
+          }
           const response = await fetch(`${getApiBase()}/api/fund/${fund.code}?refresh=1&jobId=${encodeURIComponent(bpJobId)}`);
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           const payload = await response.json();

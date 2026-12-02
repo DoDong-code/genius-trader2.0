@@ -1253,6 +1253,34 @@ async function handleFundApi(request, response, url) {
       sendJson(response, 404, { success: false, error: '基金尚未导入' });
       return true;
     }
+    // 2026-12-02：历史净值日期探针（详情抽屉「更新净值」先检查再补足，additive、只读）：
+    // 只拉上游最近几条净值（不写库、不触发全量导入），与库内最新日期对比。
+    // 前端据 upstreamLatestDate <= localLatestDate 判定「已最新，无需更新」，否则走 refresh 补足。
+    if (url.searchParams.get('navLatest') === '1') {
+      const { fetchHistory } = require('../services/marketService');
+      const localRow = await dbAsync.get('SELECT MAX(date) AS max_date FROM fund_nav WHERE fund_code = ?', [match[0]]);
+      let upstreamLatestDate = null;
+      let probeOk = true;
+      try {
+        const res = await fetchHistory(match[0], { pageSize: 5, maxPages: 1, withMeta: true });
+        const rows = Array.isArray(res) ? res : ((res && res.history) || []);
+        for (const it of rows) {
+          if (it && it.date && (!upstreamLatestDate || String(it.date) > upstreamLatestDate)) {
+            upstreamLatestDate = String(it.date);
+          }
+        }
+      } catch (probeErr) {
+        probeOk = false;
+        console.warn(`[navLatest-probe] ${match[0]}: ${probeErr.message}`);
+      }
+      sendJson(response, 200, {
+        success: probeOk,
+        fund_code: match[0],
+        localLatestDate: (localRow && localRow.max_date) || null,
+        upstreamLatestDate
+      });
+      return true;
+    }
     // 2026-11-03（F）：refresh=1（非 fast）时捕获本次导入的持仓来源，随响应透出，
     // 让前端能区分「真拉到上游数据」与「失败后回显库内旧数据」（原先静默吞错无法区分）。
     let holdingsSource = null; // fast/普通路径后台导入无法捕获，保持 null

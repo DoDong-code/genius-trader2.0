@@ -120,6 +120,16 @@ async function handleProviderApi(request, response, url, userId = 0) {
         ]);
         svc.setStepRunning(progressJobId, 'fetch');
         return {
+          // 2026-12-02（三轮）：拉取阶段逐账户真实计数（与「生成」按钮逐基金计数同一规范，
+          // 修复拉取第三方期间长时间停在 5% 的假停滞）；init 会重置计数，写入阶段重新 init。
+          fetchInit(total) { svc.updateCountProgress(progressJobId, { type: 'init', total }); },
+          fetchOne() {
+            svc.updateCountProgress(progressJobId, { type: 'fund-done' });
+            const snap = svc.getProgressSnapshot(progressJobId);
+            if (snap && snap.fundProgress.total > 0) {
+              svc.setStepDetail(progressJobId, 'fetch', `已拉取 ${snap.fundProgress.done}/${snap.fundProgress.total} 个账户`);
+            }
+          },
           fetchDone(detail) { svc.setStepDone(progressJobId, 'fetch', detail); svc.setStepRunning(progressJobId, 'persist'); },
           persistInit(total) { svc.updateCountProgress(progressJobId, { type: 'init', total }); },
           persistOne() {
@@ -136,7 +146,18 @@ async function handleProviderApi(request, response, url, userId = 0) {
       })() : null;
       provider.setToken(credential.token);
       try {
-        const payload = await normalizeProviderAccounts(provider);
+        // 拉取阶段进度回调（delta, total）：delta=本次新完成拉取的账户数（逐账户拉取为 1，
+        // 一次性全量拉取为 total）。计数器在 fetch 阶段先行占用，进入写入阶段时
+        // persistInit 会重置为账户写入计数。
+        const onAccountFetched = progress ? (delta, total) => {
+          if (Number(total) > 0 && progress._fetchTotal !== Number(total)) {
+            progress._fetchTotal = Number(total);
+            progress.fetchInit(total);
+          }
+          const n = Math.max(0, Number(delta) || 0);
+          for (let i = 0; i < n; i++) progress.fetchOne();
+        } : null;
+        const payload = await normalizeProviderAccounts(provider, onAccountFetched);
         // 阶段1：同步账户持仓写入服务端权威库
         if (progress) {
           const accounts = (payload.accounts || []);

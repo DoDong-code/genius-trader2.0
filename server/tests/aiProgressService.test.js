@@ -158,3 +158,28 @@ test('createProgressJob：不传自定义步骤时保持 AI 默认 6 步（旧�
   assert.equal(snap.totalCount, 6);
   assert.equal(snap.label, '');
 });
+
+test('updateCountProgress：init 重置计数（同步持仓拉取/写入两阶段复用同一计数器）', () => {
+  // 2026-12-02：init 必须重置 done/failed——按钮任务按阶段复用计数器
+  // （fetch 阶段=逐账户拉取，persist 阶段=逐账户写入），不重置会导致第二阶段 done 虚高。
+  prog.createProgressJob('job-phase-reuse', { label: '同步持仓' }, [
+    { key: 'fetch', title: '拉取第三方持仓' },
+    { key: 'persist', title: '写入账户持仓' }
+  ]);
+  prog.updateCountProgress('job-phase-reuse', { type: 'init', total: 3 });
+  prog.updateCountProgress('job-phase-reuse', { type: 'fund-done' });
+  prog.updateCountProgress('job-phase-reuse', { type: 'fund-done' });
+  prog.updateCountProgress('job-phase-reuse', { type: 'fund-failed', code: '1', name: 'a', reason: 'x' });
+  let snap = prog.getProgressSnapshot('job-phase-reuse');
+  assert.equal(snap.fundProgress.done, 2);
+  assert.equal(snap.fundProgress.failed, 1);
+  // 第二阶段 init：重置后从 0 重新计数
+  prog.updateCountProgress('job-phase-reuse', { type: 'init', total: 3 });
+  snap = prog.getProgressSnapshot('job-phase-reuse');
+  assert.equal(snap.fundProgress.done, 0, 'init 必须重置 done');
+  assert.equal(snap.fundProgress.failed, 0, 'init 必须重置 failed');
+  assert.equal(snap.fundProgress.total, 3);
+  prog.updateCountProgress('job-phase-reuse', { type: 'fund-done' });
+  snap = prog.getProgressSnapshot('job-phase-reuse');
+  assert.equal(snap.fundProgress.done, 1);
+});
