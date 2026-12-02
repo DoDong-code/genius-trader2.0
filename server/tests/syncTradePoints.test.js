@@ -21,12 +21,18 @@ const {
   listSyncedAccounts,
   clearSyncedAccount
 } = require('../services/portfolioService');
+const { prevTradingDayIso } = require('../services/pnlHistoryService');
 
 const ACCOUNT = '养基宝-交易点测试';
 const USER_ID = 0;
 
 function shanghaiToday() {
   return new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
+}
+
+// 同步推断交易点日期 = 上一个交易日（2026-12-02 定版，不用同步当天日期）
+function syncInferDate() {
+  return prevTradingDayIso(shanghaiToday());
 }
 
 async function getFundTxns(code) {
@@ -72,7 +78,7 @@ test('同步交易点推导：首建 → 加仓 → 不变 → 减仓 → 新增
   assert.equal(txns.length, 2, '加仓应新增 1 条交易点');
   assert.equal(txns[0].type, 'buy');
   assert.equal(txns[0].amount, 50, '加仓金额 = 成本增量（150 - 100）');
-  assert.equal(txns[0].date, shanghaiToday(), '同步推导的交易点日期为上海时区当天');
+  assert.equal(txns[0].date, syncInferDate(), '同步推导的交易点日期为上一个交易日');
   assert.equal(txns[1].date, '2026-08-01', '历史交易点保留');
 
   // —— 第 3 次同步：持仓未变 → 不新增交易点 ——
@@ -102,7 +108,7 @@ test('同步交易点推导：首建 → 加仓 → 不变 → 减仓 → 新增
   assert.equal(txns.length, 3, '减仓应新增 1 条交易点');
   assert.equal(txns[0].type, 'sell');
   assert.equal(txns[0].amount, 56.67, '卖出金额 = 卖出份额 × 上次单位市值（170/150 × 50）');
-  assert.equal(txns[0].date, shanghaiToday());
+  assert.equal(txns[0].date, syncInferDate());
 
   // —— 第 5 次同步：新基金出现（无数据源交易记录 → 生成首笔买入，日期为当天）——
   await replaceSyncedAccount(ACCOUNT, [
@@ -131,7 +137,7 @@ test('同步交易点推导：首建 → 加仓 → 不变 → 减仓 → 新增
   assert.equal(newTxns.length, 1);
   assert.equal(newTxns[0].type, 'buy');
   assert.equal(newTxns[0].amount, 500, '新基金首笔买入按成本记账');
-  assert.equal(newTxns[0].date, shanghaiToday());
+  assert.equal(newTxns[0].date, syncInferDate());
 
   await clearSyncedAccount(ACCOUNT, USER_ID);
 });
@@ -170,4 +176,53 @@ test('清仓（份额归零）生成全额卖出点', async () => {
   assert.equal(fund.transactions[1].type, 'buy');
 
   await clearSyncedAccount('养基宝-清仓测试', USER_ID);
+});
+
+test('同步推断标记：diff 生成的买卖点必须带 source=sync，不伪装成真实成交', async () => {
+  await clearSyncedAccount('养基宝-标记测试', USER_ID);
+  await replaceSyncedAccount('养基宝-标记测试', [{
+    code: '000010', name: '标记基金', amount: 100, holdingProfit: 0, shares: 100, costNav: 1.0
+  }], USER_ID, 'yangjibao');
+  // 份额 100 → 150：生成买入点
+  await replaceSyncedAccount('养基宝-标记测试', [{
+    code: '000010', name: '标记基金', amount: 150, holdingProfit: 0, shares: 150, costNav: 1.0
+  }], USER_ID, 'yangjibao');
+  const txns = await (await listSyncedAccounts(USER_ID)).find(a => a.name === '养基宝-标记测试')
+    .funds.find(f => f.code === '000010').transactions;
+  assert.equal(txns[0].type, 'buy');
+  assert.equal(txns[0].source, 'sync', 'diff 推导的买入点必须带 source=sync 标记');
+  assert.equal(txns[0].date, syncInferDate(), '日期为上一交易日');
+  await clearSyncedAccount('养基宝-标记测试', USER_ID);
+});
+
+test('缺份额防护：仅有市值变化（净值波动/缺份额）不生成买卖点', async () => {
+  await clearSyncedAccount('养基宝-缺份额测试', USER_ID);
+  // 首建：有份额（正常）
+  await replaceSyncedAccount('养基宝-缺份额测试', [{
+    code: '000020', name: '缺份额基金', amount: 100, holdingProfit: 0, shares: 100, costNav: 1.0
+  }], USER_ID, 'xiaobeiyangji');
+  // 场景1：新数据缺份额（shares=0）但仍有市值 → 无法排除净值波动，不得生成卖出点
+  await replaceSyncedAccount('养基宝-缺份额测试', [{
+    code: '000020', name: '缺份额基金', amount: 120, holdingProfit: 20, shares: 0, costNav: 0
+  }], USER_ID, 'xiaobeiyangji');
+  let fund = (await listSyncedAccounts(USER_ID)).find(a => a.name === '养基宝-缺份额测试')
+    .funds.find(f => f.code === '000020');
+  assert.equal(fund.transactions.length, 1, '缺份额不得误判为清仓卖出');
+  // 场景2：恢复份额数据后份额未变（100），仅市值从 120 回到 110（净值波动）→ 不生成
+  await replaceSyncedAccount('养基宝-缺份额测试', [{
+    code: '000020', name: '缺份额基金', amount: 110, holdingProfit: 10, shares: 100, costNav: 1.0
+  }], USER_ID, 'xiaobeiyangji');
+  fund = (await listSyncedAccounts(USER_ID)).find(a => a.name === '养基宝-缺份额测试')
+    .funds.find(f => f.code === '000020');
+  assert.equal(fund.transactions.length, 1, '份额未变（恢复数据后）不生成买卖点');
+  // 场景3：份额真减少（100 → 80）→ 生成卖出点
+  await replaceSyncedAccount('养基宝-缺份额测试', [{
+    code: '000020', name: '缺份额基金', amount: 88, holdingProfit: 8, shares: 80, costNav: 1.0
+  }], USER_ID, 'xiaobeiyangji');
+  fund = (await listSyncedAccounts(USER_ID)).find(a => a.name === '养基宝-缺份额测试')
+    .funds.find(f => f.code === '000020');
+  assert.equal(fund.transactions.length, 2, '真实份额减少生成卖出点');
+  assert.equal(fund.transactions[0].type, 'sell');
+  assert.equal(fund.transactions[0].source, 'sync');
+  await clearSyncedAccount('养基宝-缺份额测试', USER_ID);
 });

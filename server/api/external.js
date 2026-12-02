@@ -157,6 +157,13 @@ async function handleExternalApi(request, response, url) {
 
     sendJson(response, 200, {
       success: true,
+      // 北京时间 ISO（+08:00）：授权 JSON 时间统一 Asia/Shanghai，避免 UTC 服务器
+      // 输出 06:29Z 这类 UTC 时间（应为北京 14:29）
+      generatedAt: new Intl.DateTimeFormat('sv-SE', {
+        timeZone: 'Asia/Shanghai',
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+      }).format(new Date()).replace(' ', 'T') + '+08:00',
       totalAssets,
       accounts: processedAccounts
     });

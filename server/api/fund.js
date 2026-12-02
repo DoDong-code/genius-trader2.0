@@ -57,6 +57,33 @@ function loadUnifiedAnalysisInstruction() {
   }
 }
 
+// 2026-12-02：授权 JSON 精简——优先使用 bundle 暴露的紧凑版分析指令
+// （COMPACT_ANALYSIS_INSTRUCTION，与全文同一来源 analysisPrompt.ts，保留动作枚举/
+// 交易点消费/输出 JSON 骨架等分析必需约束，删冗长重复说明）；bundle 未含紧凑版时
+// 回退全文（向后兼容，分析能力不变）。
+function loadCompactAnalysisInstruction() {
+  try {
+    const ai = loadAiBundle();
+    return (ai && ai.COMPACT_ANALYSIS_INSTRUCTION) || (ai && ai.UNIFIED_ANALYSIS_INSTRUCTION) || '';
+  } catch (e) {
+    return '';
+  }
+}
+
+// 北京时间 ISO 8601（带 +08:00）：服务器多为 UTC，new Date().toISOString() 恒输出
+// UTC（北京 14:29 显示成 06:29Z）。全站用户可见时间统一 Asia/Shanghai；+08:00 后缀
+// 自带时区语义，消费方不会二次加 8 小时。
+function shanghaiIsoNow() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hour12: false
+  }).formatToParts(new Date());
+  const get = t => (parts.find(p => p.type === t) || {}).value || '';
+  return `${get('year')}-${get('month')}-${get('day')}T${get('hour') === '24' ? '00' : get('hour')}:${get('minute')}:${get('second')}+08:00`;
+}
+
 // ---------------------------------------------------------------------------
 // AI 聊天上下文：按需注入（最小实现，非意图识别系统）
 // 规则：基础上下文只含账户必要信息；仅在问题明显涉及历史/持仓结构时，才从现有
@@ -547,10 +574,14 @@ async function handleFundApi(request, response, url) {
           });
         }
         return {
-          generatedAt: new Date().toISOString(),
-          // 统一 AI 分析指令（与分析页 /api/ai/analyze 同一规范）：复制 JSON 后可直接
-          // 交给任意第三方 AI，按同一套纪律输出结构化结论；仅新增字段，向后兼容。
-          analysisInstruction: loadUnifiedAnalysisInstruction(),
+          // 北京时间 ISO（+08:00）：UTC 服务器原先恒输出 06:29Z 这类 UTC 时间
+          generatedAt: shanghaiIsoNow(),
+          // 统一标准 JSON 结构版本（与外部 AI 专属 API buildAnalysisCompactJson 同一常量）
+          schemaVersion: require('../services/portfolioAnalysisService').STANDARD_ANALYSIS_JSON_SCHEMA_VERSION,
+          // 统一 AI 分析指令（与分析页 /api/ai/analyze 同一规范；2026-12-02 起输出紧凑版，
+          // 保留动作枚举/交易点消费/输出骨架，删冗长重复说明，分析能力不变）：
+          // 复制 JSON 后可直接交给任意第三方 AI；仅文本精简，字段结构不变。
+          analysisInstruction: loadCompactAnalysisInstruction(),
           account: {
             name: portfolio.account.name,
             type: (rawAccount && rawAccount.accountType) || portfolio.account.type || 'manual',

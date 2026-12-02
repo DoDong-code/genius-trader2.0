@@ -89,10 +89,17 @@ test('analysis-export：overlapDetail 进入输出 + 增强字段透传 + null �
 
   // 统一 AI 分析指令（2026-12-01）：随授权 JSON 输出，与分析页 /api/ai/analyze 同一规范；
   // 使复制内容可直接交给第三方 AI。仅新增字段，向后兼容旧消费方。
+  // 2026-12-02：改为紧凑版指令（同源 analysisPrompt.ts，保留枚举/交易点消费/输出骨架）
   assert.ok(typeof exp.analysisInstruction === 'string' && exp.analysisInstruction.length > 200,
     'analysisInstruction 必须为非空指令文本');
   assert.ok(exp.analysisInstruction.includes('hold|buy|sell|t|watch'), '指令必须声明统一动作枚举');
   assert.ok(exp.analysisInstruction.includes('transactions'), '指令必须声明交易点消费');
+
+  // 北京时间（2026-12-02）：generatedAt 必须为带 +08:00 的 ISO 8601（UTC 服务器原先
+  // 恒输出 06:29Z 这类 UTC 时间）；schemaVersion=2 与外部 AI 专属 API 同一常量
+  assert.ok(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+08:00$/.test(exp.generatedAt),
+    'generatedAt 必须为带 +08:00 的 ISO 8601，实际: ' + exp.generatedAt);
+  assert.equal(exp.schemaVersion, 2, '授权 JSON 必须携带 schemaVersion=2');
 
 
   const [h0, h1] = exp.holdings;

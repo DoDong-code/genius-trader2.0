@@ -63,3 +63,15 @@ test('isQdiiFundType：QDII 与「海外」类型命中，普通境内类型不�
   assert.equal(pnl.isQdiiFundType('商品'), false);
   assert.equal(pnl.isQdiiFundType(null), false);
 });
+
+test('prevTradingDayIso：上一交易日（周末与节假日顺延，严格早于参数日）', () => {
+  // 2026-12-02（周三）→ 12-01（周二）
+  assert.equal(pnl.prevTradingDayIso('2026-12-02'), '2026-12-01');
+  // 周一 → 上周五（跳过周末）
+  assert.equal(pnl.prevTradingDayIso('2026-11-30'), '2026-11-27');
+  // 周六 → 周五
+  assert.equal(pnl.prevTradingDayIso('2026-11-28'), '2026-11-27');
+  // 国庆休市清单 10-01/02/05/06/07 + 周末 10-03/04 → 10-08（周四）为节后首个交易日
+  assert.equal(pnl.prevTradingDayIso('2026-10-09'), '2026-10-08');
+  assert.equal(pnl.prevTradingDayIso('2026-10-08'), '2026-09-30');
+});

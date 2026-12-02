@@ -7,6 +7,8 @@
  * user_id=0 表示未登录/本地模式；登录用户使用自己的 user_id 隔离数据。
  */
 const { run, all, transaction } = require('../database/dbAsync');
+// 交易日历：第三方同步推断的买卖点日期 = 上一个交易日（跳周末 + 国内节假日）
+const { prevTradingDayIso } = require('./pnlHistoryService');
 
 // —— 交易点推导（每次第三方同步对比上次快照）——
 // 份额变化小于该阈值视为未变动（数据源份额通常保留 2 位小数）
@@ -92,6 +94,9 @@ async function replaceSyncedAccount(accountName, funds, userId = 0, sourceName =
       const old = oldByCode.get(String(fund.code));
       let transactions;
       const today = shanghaiToday();
+      // 2026-12-02：第三方同步推断的买卖点统一记为「上一个交易日」（最近一个已结束的
+      // 交易日），不用今天的同步日期；周末/节假日按交易日历自动顺延到节前最后交易日。
+      const syncInferDate = prevTradingDayIso(today);
       if (!old) {
         // 新增持仓：保留数据源提供的首笔买入记录，金额统一修正为成本（数据源给的是市值）
         const providerTxns = Array.isArray(fund.transactions)
@@ -104,7 +109,8 @@ async function replaceSyncedAccount(accountName, funds, userId = 0, sourceName =
             amount: cost > 0 ? cost : (Number(t.amount) || 0)
           }));
         } else if (shares > 0) {
-          transactions = [{ type: 'buy', amount: cost > 0 ? cost : amount, date: today }];
+          // 数据源未带首笔记录：合成为首笔买入（属同步推断，非真实成交记录，显式标记）
+          transactions = [{ type: 'buy', amount: cost > 0 ? cost : amount, date: syncInferDate, source: 'sync' }];
         } else {
           transactions = [];
         }
@@ -114,8 +120,15 @@ async function replaceSyncedAccount(accountName, funds, userId = 0, sourceName =
         const oldAmount = Number(old.amount) || 0;
         const oldTxns = parseTxns(old.transactions);
         const delta = shares - oldShares;
-        if (Math.abs(delta) <= SHARE_EPSILON) {
-          // 持仓未变：保留历史交易点
+        // 2026-12-02：缺份额防护——只有「两侧份额均有效」或「明确的清仓」才允许推断买卖点。
+        // 任一侧缺份额（0/无效）而仍有市值时，无法排除净值波动导致的市值变化，一律不生成，
+        // 保留历史交易点（避免把缺数据/净值波动误判成卖出）。
+        const bothSharesValid = oldShares > 0 && shares > 0;
+        const explicitClearout = oldShares > 0 && shares <= 0 && !(amount > 0);
+        if (!bothSharesValid && !explicitClearout) {
+          transactions = mergeTxns(oldTxns, null);
+        } else if (Math.abs(delta) <= SHARE_EPSILON) {
+          // 持仓未变：保留历史交易点（重复同步不重复生成买卖点）
           transactions = mergeTxns(oldTxns, null);
         } else if (delta > 0) {
           // 加仓：金额优先用成本增量（真实投入），兜底 份额增量 × 单位成本 / 现价
@@ -128,7 +141,8 @@ async function replaceSyncedAccount(accountName, funds, userId = 0, sourceName =
           transactions = mergeTxns(oldTxns, {
             type: 'buy',
             amount: Math.round(buyAmount * 100) / 100,
-            date: today
+            date: syncInferDate,
+            source: 'sync' // 第三方同步推断标记：不得伪装成真实成交记录
           });
         } else {
           // 减仓：卖出金额 = 卖出份额 × 上次单位市值（上次同步时点的估算市值）
@@ -139,7 +153,8 @@ async function replaceSyncedAccount(accountName, funds, userId = 0, sourceName =
           transactions = mergeTxns(oldTxns, {
             type: 'sell',
             amount: Math.round(soldShares * oldPrice * 100) / 100,
-            date: today
+            date: syncInferDate,
+            source: 'sync' // 第三方同步推断标记：不得伪装成真实成交记录
           });
         }
       }

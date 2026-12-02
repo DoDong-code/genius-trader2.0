@@ -1103,7 +1103,9 @@
           enabled: true,
           amount: investAmount,
           frequency,
-          nextDate: nextDateBase.toISOString().slice(0, 10)
+          // 北京时间日期（YYYY-MM-DD）：toISOString().slice(0,10) 是 UTC 日期，
+          // 北京时间晚上 8 点后会偏一天
+          nextDate: nextDateBase.toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
         };
         normalizeHolding(fund, nextAmount, nextProfit);
         window.savePortfolioState?.();

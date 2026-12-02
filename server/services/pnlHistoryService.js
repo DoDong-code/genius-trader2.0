@@ -60,6 +60,22 @@ function nextTradingDayIso(iso) {
   }
 }
 
+/**
+ * 严格早于 iso 的最近一个「已结束」国内交易日（2026-12-02：第三方同步推断买卖点日期）。
+ * 周五同步 → 记周四？——不，反向迭代：周六/周日同步 → 周五；周一 → 上周五；
+ * 节假日后 → 节前最后一个交易日。周末与节假日自动顺延（与 nextTradingDayIso 同一日历）。
+ */
+function prevTradingDayIso(iso) {
+  const d = isoToUtcDate(iso);
+  for (;;) {
+    d.setUTCDate(d.getUTCDate() - 1);
+    const dow = d.getUTCDay();
+    if (dow === 0 || dow === 6) continue;
+    if (CN_HOLIDAYS.has(d.toISOString().slice(0, 10))) continue;
+    return d.toISOString().slice(0, 10);
+  }
+}
+
 function shanghaiTodayIso() {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit'
@@ -334,4 +350,4 @@ async function buildPnlDetail(userId, accountName, from, to) {
   };
 }
 
-module.exports = { buildPnlHistory, buildPnlDetail, PNL_HISTORY_LIMIT, nextTradingDayIso, shiftQdiiPoints, isQdiiFundType };
+module.exports = { buildPnlHistory, buildPnlDetail, PNL_HISTORY_LIMIT, nextTradingDayIso, prevTradingDayIso, shiftQdiiPoints, isQdiiFundType };

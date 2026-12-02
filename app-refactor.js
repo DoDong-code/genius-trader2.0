@@ -3989,7 +3989,13 @@
         }));
 
         const payload = {
-          generatedAt: new Date().toISOString(),
+          // 北京时间 ISO（+08:00）：toISOString() 恒输出 UTC（北京 14:29 显示 06:29Z），
+          // 全站用户可见时间统一 Asia/Shanghai，+08:00 后缀防止消费方二次加 8 小时
+          generatedAt: new Intl.DateTimeFormat('sv-SE', {
+            timeZone: 'Asia/Shanghai',
+            year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+          }).format(new Date()).replace(' ', 'T') + '+08:00',
           account: {
             name: activeName,
             type: account.accountType || 'manual',
