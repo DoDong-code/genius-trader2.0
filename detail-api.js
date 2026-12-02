@@ -616,8 +616,15 @@
             `${getApiBase()}/api/task-progress?jobId=${encodeURIComponent(bpJobId)}`,
             snap => {
               if (snap.status === 'success') return 100;
-              const done = (snap.steps || []).filter(s => s.status === 'done').length;
-              return Math.min(95, done * 25);
+              const steps = {};
+              (snap.steps || []).forEach(s => { steps[s.key] = s.status; });
+              // 2026-12-02：只按 done 计数时，最慢的「拉取最新档案」running 期间 done=0
+              // → fill 长时间 0%（生产环境此步 5~20s，用户感知「没有进度条」）。
+              // 改为 done 各占 25%，running 阶段也给段内中间值 12%——推进全程可见。
+              const order = ['refresh', 'history', 'holdings', 'estimate'];
+              const doneCount = order.filter(k => steps[k] === 'done').length;
+              const hasRunning = order.some(k => steps[k] === 'running');
+              return Math.min(95, doneCount * 25 + (hasRunning ? 12 : 0));
             }
           );
         }
@@ -634,8 +641,12 @@
             if (probe && probe.success && probe.upstreamLatestDate && probe.localLatestDate
                 && String(probe.upstreamLatestDate) <= String(probe.localLatestDate)) {
               if (window.btnProgress && window.btnProgress.isActive(recordRefreshBtn)) {
+                // 2026-12-02：探针路径全程 <1s，直接 100% 停 350ms 一闪而过（用户感知「没有进度条」）。
+                // 改为 60% 停一拍 → 铺满 → 末态停留 900ms，扫过与完成都肉眼可见。
+                window.btnProgress.setPct(recordRefreshBtn, 60);
+                await new Promise(r => setTimeout(r, 250));
                 window.btnProgress.setPct(recordRefreshBtn, 100);
-                await new Promise(r => setTimeout(r, 350)); // 让 100% 填充可见
+                await new Promise(r => setTimeout(r, 900));
                 window.btnProgress.stop(recordRefreshBtn);
               }
               if (typeof window.showToast === 'function') {
@@ -684,7 +695,8 @@
           if (window.btnProgress && window.btnProgress.isActive(recordRefreshBtn)) {
             if (bpOk) {
               window.btnProgress.setPct(recordRefreshBtn, 100);
-              await new Promise(r => setTimeout(r, 350)); // 让 100% 填充可见
+              // 2026-12-02：末态停留 350ms→900ms——快路径（本地/已最新）下 350ms 一闪而过
+              await new Promise(r => setTimeout(r, 900));
             }
             window.btnProgress.stop(recordRefreshBtn); // stop 内部会终止尚未完成的轮询
           }
