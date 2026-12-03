@@ -45,31 +45,6 @@ function loadAiBundle() {
   }
 }
 
-// 统一 AI 分析指令（唯一规范来源 = src/services/ai/analysisPrompt.ts UNIFIED_ANALYSIS_INSTRUCTION）：
-// 随 analysis-export 授权 JSON 一并输出，使第三方 AI 与分析页共用同一套分析纪律。
-// bundle 缺失时返回 ''（导出功能不因指令缺失而失败，向后兼容旧消费方）。
-function loadUnifiedAnalysisInstruction() {
-  try {
-    const ai = loadAiBundle();
-    return (ai && ai.UNIFIED_ANALYSIS_INSTRUCTION) || '';
-  } catch (e) {
-    return '';
-  }
-}
-
-// 2026-12-02：授权 JSON 精简——优先使用 bundle 暴露的紧凑版分析指令
-// （COMPACT_ANALYSIS_INSTRUCTION，与全文同一来源 analysisPrompt.ts，保留动作枚举/
-// 交易点消费/输出 JSON 骨架等分析必需约束，删冗长重复说明）；bundle 未含紧凑版时
-// 回退全文（向后兼容，分析能力不变）。
-function loadCompactAnalysisInstruction() {
-  try {
-    const ai = loadAiBundle();
-    return (ai && ai.COMPACT_ANALYSIS_INSTRUCTION) || (ai && ai.UNIFIED_ANALYSIS_INSTRUCTION) || '';
-  } catch (e) {
-    return '';
-  }
-}
-
 // 北京时间 ISO 8601（带 +08:00）：服务器多为 UTC，new Date().toISOString() 恒输出
 // UTC（北京 14:29 显示成 06:29Z）。全站用户可见时间统一 Asia/Shanghai；+08:00 后缀
 // 自带时区语义，消费方不会二次加 8 小时。
@@ -578,10 +553,6 @@ async function handleFundApi(request, response, url) {
           generatedAt: shanghaiIsoNow(),
           // 统一标准 JSON 结构版本（与外部 AI 专属 API buildAnalysisCompactJson 同一常量）
           schemaVersion: require('../services/portfolioAnalysisService').STANDARD_ANALYSIS_JSON_SCHEMA_VERSION,
-          // 统一 AI 分析指令（与分析页 /api/ai/analyze 同一规范；2026-12-02 起输出紧凑版，
-          // 保留动作枚举/交易点消费/输出骨架，删冗长重复说明，分析能力不变）：
-          // 复制 JSON 后可直接交给任意第三方 AI；仅文本精简，字段结构不变。
-          analysisInstruction: loadCompactAnalysisInstruction(),
           account: {
             name: portfolio.account.name,
             type: (rawAccount && rawAccount.accountType) || portfolio.account.type || 'manual',

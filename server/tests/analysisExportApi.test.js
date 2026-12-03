@@ -87,13 +87,9 @@ test('analysis-export：overlapDetail 进入输出 + 增强字段透传 + null �
   assert.deepEqual(exp.portfolioSummary, { coreIndex: '007339', maxAmount: 20000 });
   assert.deepEqual(exp.dataWarnings, ['007339 基金B: 测试警告']);
 
-  // 统一 AI 分析指令（2026-12-01）：随授权 JSON 输出，与分析页 /api/ai/analyze 同一规范；
-  // 使复制内容可直接交给第三方 AI。仅新增字段，向后兼容旧消费方。
-  // 2026-12-02：改为紧凑版指令（同源 analysisPrompt.ts，保留枚举/交易点消费/输出骨架）
-  assert.ok(typeof exp.analysisInstruction === 'string' && exp.analysisInstruction.length > 200,
-    'analysisInstruction 必须为非空指令文本');
-  assert.ok(exp.analysisInstruction.includes('hold|buy|sell|t|watch'), '指令必须声明统一动作枚举');
-  assert.ok(exp.analysisInstruction.includes('transactions'), '指令必须声明交易点消费');
+  // 2026-12-03（用户定版）：授权 JSON 不再输出 analysisInstruction 大段说明文字——
+  // 指令由分析页 /api/ai/analyze 单独下发，授权 JSON 只保留数据。
+  assert.ok(!('analysisInstruction' in exp), '授权 JSON 不得包含 analysisInstruction 字段');
 
   // 北京时间（2026-12-02）：generatedAt 必须为带 +08:00 的 ISO 8601（UTC 服务器原先
   // 恒输出 06:29Z 这类 UTC 时间）；schemaVersion=2 与外部 AI 专属 API 同一常量
