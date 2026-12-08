@@ -1,0 +1,76 @@
+- generic [ref=e2]:
+  - banner [ref=e3]:
+    - link "返回总览首页" [ref=e4] [cursor=pointer]:
+      - /url: /
+      - text: Genius trader
+    - navigation "主导航" [ref=e5]:
+      - button "总览" [ref=e6] [cursor=pointer]
+      - button "持仓" [ref=e7] [cursor=pointer]
+      - button "AI分析" [ref=e8] [cursor=pointer]
+      - button "设置" [ref=e9] [cursor=pointer]
+    - button "更多" [ref=e10] [cursor=pointer]: •••
+  - main [ref=e11]:
+    - generic [ref=e12]:
+      - generic [ref=e13]:
+        - tablist [ref=e14]:
+          - button "主账户" [ref=e15] [cursor=pointer]
+        - region "当前账户汇总" [ref=e16]:
+          - generic [ref=e17]:
+            - generic [ref=e18]: 账户资产
+            - strong [ref=e19]: 25,000
+          - generic [ref=e20] [cursor=pointer]:
+            - generic [ref=e21]: 今日收益
+            - strong [ref=e22]: "0"
+        - generic [ref=e23]:
+          - button "选择估值数据源" [ref=e25] [cursor=pointer]:
+            - strong [ref=e26]: 14:22:28
+            - generic [ref=e28]: 数据日期：2026-12-08 · 数据更新 · 刚刚 · 数据源：自动
+          - button "手动刷新净值" [ref=e29] [cursor=pointer]:
+            - text: ↻
+            - generic [ref=e30]: 刷新净值
+      - generic [ref=e31]:
+        - generic [ref=e32]:
+          - generic [ref=e33]:
+            - paragraph [ref=e34]: 持仓 / 2 项
+            - heading "持仓列表" [level=2] [ref=e35]
+          - generic [ref=e36]:
+            - button "自定义表头" [ref=e37] [cursor=pointer]:
+              - generic [ref=e38]: 自定义表头
+            - button "增加基金" [ref=e39] [cursor=pointer]
+        - generic [ref=e40]:
+          - generic [ref=e41]: 基金
+          - button "今日收益" [ref=e43] [cursor=pointer]:
+            - generic [ref=e44]: 今日收益
+          - button "持有收益" [ref=e46] [cursor=pointer]:
+            - generic [ref=e47]: 持有收益
+          - button "持有金额" [ref=e49] [cursor=pointer]:
+            - generic [ref=e50]: 持有金额
+        - generic [ref=e51]:
+          - button "国泰半导体设备ETF联接C 019633 · 基金 0.00 0.00% +520.00 +5.20% 10,000.00" [ref=e52] [cursor=pointer]:
+            - generic [ref=e53]:
+              - generic "国泰半导体设备ETF联接C" [ref=e54]
+              - generic [ref=e55]:
+                - generic [ref=e56]: "019633"
+                - generic [ref=e57]: ·
+                - generic [ref=e58]: 基金
+            - generic [ref=e59]:
+              - strong [ref=e60]: "0.00"
+              - generic [ref=e61]: 0.00%
+            - generic [ref=e62]:
+              - strong [ref=e63]: "+520.00"
+              - generic [ref=e64]: +5.20%
+            - strong [ref=e66]: 10,000.00
+          - button "华夏黄金ETF联接C 008702 · 基金 0.00 0.00% +1,860.00 +12.40% 15,000.00" [ref=e67] [cursor=pointer]:
+            - generic [ref=e68]:
+              - generic "华夏黄金ETF联接C" [ref=e69]
+              - generic [ref=e70]:
+                - generic [ref=e71]: "008702"
+                - generic [ref=e72]: ·
+                - generic [ref=e73]: 基金
+            - generic [ref=e74]:
+              - strong [ref=e75]: "0.00"
+              - generic [ref=e76]: 0.00%
+            - generic [ref=e77]:
+              - strong [ref=e78]: +1,860.00
+              - generic [ref=e79]: +12.40%
+            - strong [ref=e81]: 15,000.00

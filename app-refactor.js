@@ -169,6 +169,23 @@
     try { return JSON.parse(str); } catch (e) { return null; }
   }
 
+  // ── AI 建议时效控制（2026-12-08）──
+  // 诊断结果缓存（LAST_AI_ANALYSIS_<账户>）本身无日期标记，跨交易日后「今日整体策略 /
+  // 今日重点操作」等建议总结仍显示上次内容。规则：缓存日期 ≠ 上海今日 → 过期，建议总结
+  // 自动关闭（显示提示，不显示旧建议）；另支持用户手动 ✕ 关闭（当日有效）。
+  // 日期以 Asia/Shanghai 为准（对齐全站北京时间口径）。
+  function shanghaiAdviceToday() {
+    return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
+  }
+  function isAiAdviceStale(accountName) {
+    if (localStorage.getItem('AI_ENGINE') === 'local') return false; // 本地引擎实时计算，无时效问题
+    const d = localStorage.getItem('LAST_AI_ANALYSIS_DATE_' + accountName);
+    return !d || d !== shanghaiAdviceToday(); // 旧缓存无日期标记 → 一律视为过期
+  }
+  function isAiAdviceDismissed(accountName) {
+    return localStorage.getItem('AI_ADVICE_DISMISSED_' + accountName) === shanghaiAdviceToday();
+  }
+
   // P3.18：本地评估理由 —— 基于实际数据动态生成（估值/净值/涨跌/持仓比例/偏离/板块/建议），禁止统一固定文案
   function buildLocalAdviceReason(f, ctx) {
     const diffPct = ctx && ctx.diffPct;
@@ -1081,11 +1098,30 @@
             <div id="ai-answer-window" style="background: rgba(255,255,255,0.9); border: 1px solid rgba(0,0,0,0.08); border-radius: 12px; padding: 14px 34px 14px 16px; font-size: 13px; color: #1d1d1f; line-height: 1.7; box-shadow: 0 2px 10px rgba(0,0,0,0.03); white-space: pre-wrap; word-break: break-word;"></div>
           </div>
 
-          ${renderSummaryModulesHtml(report.summaryStructured) || (summary ? `
-          <div style="background: rgba(22, 100, 255, 0.03); border-left: 4px solid #1764ff; padding: 14px 18px; border-radius: 8px; font-size: 13.5px; color: #1d1d1f; line-height: 1.6; margin-top: 12px;">
-            <strong>今日操作建议的总结：</strong>${esc(summary)}
-          </div>
-          ` : '')}
+          ${(() => {
+            // 2026-12-08：建议总结时效控制——新交易日（缓存日期≠上海今日）自动关闭旧建议；
+            // 用户可点 ✕ 手动关闭当日建议总结；重新「诊断」后立即可见。
+            if (isAiAdviceStale(activeAccountName)) {
+              const cachedDate = localStorage.getItem('LAST_AI_ANALYSIS_DATE_' + activeAccountName) || '';
+              return `
+              <div style="background: rgba(134,134,139,0.06); border: 1px dashed rgba(0,0,0,0.14); padding: 12px 16px; border-radius: 8px; font-size: 12.5px; color: #86868b; line-height: 1.6; margin-top: 12px;">
+                上一次 AI 诊断生成于 ${cachedDate ? esc(cachedDate) + ' ' : ''}${esc(cachedTime || '')}，非今日结果，建议总结已自动关闭。点击上方「诊断」获取今日最新建议。
+              </div>`;
+            }
+            if (isAiAdviceDismissed(activeAccountName)) return '';
+            const adviceInner = renderSummaryModulesHtml(report.summaryStructured) || (summary ? `
+              <div style="background: rgba(22, 100, 255, 0.03); border-left: 4px solid #1764ff; padding: 14px 18px; border-radius: 8px; font-size: 13.5px; color: #1d1d1f; line-height: 1.6; margin-top: 12px;">
+                <strong>今日操作建议的总结：</strong>${esc(summary)}
+              </div>
+            ` : '');
+            if (!adviceInner) return '';
+            return `
+              <div style="display: flex; justify-content: flex-end; margin-top: 12px;">
+                <button class="ai-summary-close-btn" title="关闭今日建议总结（重新诊断后恢复显示）" style="width: 24px; height: 24px; border-radius: 50%; border: none; background: rgba(0,0,0,0.05); color: #666; font-size: 12px; line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background 0.2s;">✕</button>
+              </div>
+              ${adviceInner}
+            `;
+          })()}
 
           <!-- 分析来源信息（仅展示模型与时间，已移除健康度/风险评分/组合配比建议） -->
           ${totalAssets > 0 ? `
@@ -3261,6 +3297,10 @@
         localStorage.setItem('LAST_AI_ANALYSIS_' + activeAccountName, JSON.stringify(resData.analysis));
         localStorage.setItem('LAST_AI_ANALYSIS_TIME_' + activeAccountName, timeString);
         localStorage.setItem('LAST_AI_ANALYSIS_MODEL_' + activeAccountName, aiModelName);
+        // 2026-12-08：记录诊断生成日期（上海时区）——新交易日建议总结自动关闭的依据；
+        // 新诊断清除当日手动关闭标记，保证最新结果立即可见。
+        localStorage.setItem('LAST_AI_ANALYSIS_DATE_' + activeAccountName, shanghaiAdviceToday());
+        localStorage.removeItem('AI_ADVICE_DISMISSED_' + activeAccountName);
         // 诊断结束：停止轮询并做一次最终快照同步（服务端为进度唯一事实来源）
         stopAiProgressPolling();
         try {
@@ -3493,6 +3533,14 @@
         box.classList.toggle('asm-strategy-open');
         strategyHead.setAttribute('aria-expanded', box.classList.contains('asm-strategy-open') ? 'true' : 'false');
       }
+      return;
+    }
+
+    // 建议总结手动关闭（2026-12-08）：✕ 只关当前账户当日展示，重新「诊断」自动恢复
+    const aiSummaryClose = e.target.closest('.ai-summary-close-btn');
+    if (aiSummaryClose) {
+      localStorage.setItem('AI_ADVICE_DISMISSED_' + (s.getActive() || '默认账户'), shanghaiAdviceToday());
+      render('analysis');
       return;
     }
 
