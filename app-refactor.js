@@ -2007,15 +2007,9 @@
       await refreshSyncedAccounts();
       if (view === 'portfolio' || view === 'overview') render(view);
       showToast(`同步完成：成功导入 ${fundCount} 个基金、${accountCount} 个账户`);
-      const runAi = await showAppleDialog({
-        title: '同步完成',
-        message: `成功导入 ${fundCount} 个基金、${accountCount} 个账户。是否立即进行 AI 分析，生成今日投资报告？`,
-        okText: '立即分析',
-        cancelText: '稍后再说'
-      });
-      if (runAi) {
-        runAiDiagnostics('');
-      }
+      // 2026-12-08（用户定版）：诊断不自动生成——删除同步完成后的「是否立即进行 AI 分析」
+      // 引导弹窗（showAppleDialog → runAiDiagnostics），同步完成仅 toast 提示；
+      // 诊断只能由用户在分析页主动点击「诊断」触发。
       return { accountCount, fundCount };
     }).catch(err => {
       setBusy(false);
