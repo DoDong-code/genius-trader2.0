@@ -1621,6 +1621,39 @@
       console.log('[SYNC] BACKUP_BLOCKED reason='+window.accountRestoreStatus);
       return false;
     }
+    // P0 双写修复（2026-12-10）：导出端点（/api/portfolio/analysis-export、外部 AI API）
+    // 只读 user_data，不读 account_backups 快照 —— 此前手动同步只建快照、不落 user_data，
+    // 导致「已同步到云端」后点「生成/复制JSON」仍是旧数据（新增策略 strategies 为空）。
+    // 现在手动同步 = 双写：先 PUT user_data（导出数据源），成功后再建快照；
+    // PUT 失败如实抛出（调用方 toast「同步失败」），绝不静默假成功。
+    if(cloudSaveInFlight)return false; // 与 backupToCloud 同一守卫：避免大 JSON 并发乱序
+    cloudSaveInFlight=true;
+    const myGen=syncGeneration; // 捕获代际：PUT 期间退出/登录则作废
+    {
+      const controller=(typeof AbortController==='function')?new AbortController():null;
+      const timer=controller?setTimeout(function(){controller.abort();},20000):null;
+      try{
+        const body=JSON.stringify({state:buildCloudState()});
+        logPersistSize('createCloudBackup.userdata',body.length);
+        const putRes=await fetch('/api/account/state',{
+          method:'PUT',
+          headers:Object.assign({'Content-Type':'application/json'},window.auth.authHeaders()),
+          body:body,
+          signal:controller?controller.signal:undefined
+        });
+        if(myGen!==syncGeneration){console.log('[SYNC] BACKUP_USERDATA_STALE_DROPPED gen changed');return false;}
+        if(!putRes.ok)throw new Error('HTTP '+putRes.status);
+        cloudDirty=false;cloudFailCount=0; // 本次 PUT 即最终态，防抖 PUT 无需再发
+        console.log('[SYNC] BACKUP_USERDATA_OK');
+      }catch(e){
+        if(myGen!==syncGeneration)return false;
+        console.warn('[SYNC] BACKUP_USERDATA_FAILED',e&&e.message);
+        throw e; // user_data 未落 → 导出仍会拿到旧数据，必须让用户看到失败
+      }finally{
+        if(timer!==null)clearTimeout(timer);
+        cloudSaveInFlight=false;
+      }
+    }
     const response=await fetch('/api/account/backups',{
       method:'POST',
       headers:Object.assign({'Content-Type':'application/json'},window.auth.authHeaders()),
