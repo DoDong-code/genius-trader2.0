@@ -817,8 +817,15 @@
     const syncMeta={};
     Object.keys(state.accounts).forEach(name=>{
       const account=state.accounts[name];
-      if(account&&(account.accountType==='sync'||(!account.accountType&&account.__source))&&Array.isArray(account.strategy)&&account.strategy.length){
-        syncMeta[name]={ strategy: account.strategy.slice() };
+      if(account&&(account.accountType==='sync'||(!account.accountType&&account.__source))){
+        // 2026-12-17：持仓「以本地为准」——同步账户内存中的 funds（含空数组=已清仓）写入
+        // syncMeta，服务端 AI 分析 / 导出 JSON 据此覆盖 portfolio 表快照（与 strategy 同通道）。
+        // 内存 funds 来源只有两处：refreshSyncedAccounts 拉回（与服务端一致，echo 无副作用）
+        // 和本地清仓/调仓/手动编辑（显式覆盖）。
+        const entry={};
+        if(Array.isArray(account.strategy)&&account.strategy.length)entry.strategy=account.strategy.slice();
+        if(Array.isArray(account.funds))entry.funds=account.funds.map(f=>f&&typeof f==='object'?Object.assign({},f):f);
+        if(entry.strategy||Array.isArray(entry.funds))syncMeta[name]=entry;
       }
     });
     return { accounts:persisted, active:state.getActive(), syncMeta, fundStore: window.fundStore };

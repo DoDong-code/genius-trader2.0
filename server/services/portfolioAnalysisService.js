@@ -50,8 +50,19 @@ async function loadUserAccounts(userId) {
       && Array.isArray(state.syncMeta[acc.name].strategy) && state.syncMeta[acc.name].strategy.length)
       ? state.syncMeta[acc.name].strategy
       : null;
+    // 2026-12-17：同步账户持仓「以本地为准」—— syncMeta[name].funds 存在（含空数组=已清仓）
+    // 即视为本地显式编辑结果，覆盖 portfolio 表快照。与 strategy 的 syncMeta 机制完全同构：
+    // 两端（Web/mp1）清仓/调仓后把当前持仓写入 syncMeta，服务端 AI 分析 / 导出 JSON / 外部
+    // API 统一生效；legacy 数据（syncMeta 无 funds 字段）维持服务端权威，行为不变。
+    const metaFunds = (state && state.syncMeta && state.syncMeta[acc.name]
+      && Array.isArray(state.syncMeta[acc.name].funds))
+      ? state.syncMeta[acc.name].funds
+      : null;
     const merged = {
       ...acc,
+      funds: metaFunds
+        ? metaFunds.map(f => (f && typeof f === 'object') ? Object.assign({}, f) : f)
+        : (Array.isArray(acc.funds) ? acc.funds : []),
       strategy: metaStrategy
         ? metaStrategy.slice()
         : (Array.isArray(saved && saved.strategy) ? saved.strategy.slice()

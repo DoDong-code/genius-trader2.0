@@ -1379,6 +1379,19 @@
   // 缓存绑定账户名；超期/解析失败/字段缺失一律视为无缓存（绝不复制过期或错误数据）。
   const ANALYSIS_EXPORT_CACHE_KEY = 'genius_analysis_export_cache_v2'; // v2：holdings 紧凑 {columns, rows} 结构（2026-10-21）
   const ANALYSIS_EXPORT_CACHE_TTL_MS = 120 * 60 * 1000; // 120 分钟
+  // 2026-12-17：缓存绑定「本地持仓指纹」——清仓/调仓/加减仓后指纹变化，旧缓存立即作废
+  // （此前只绑账户名 + 120 分钟 TTL，清仓后点「复制JSON」仍命中旧数据）。指纹含
+  // code/amount/cost/costBasis + 策略 + 清仓记录，与服务端缓存键口径一致。
+  function analysisExportLocalFingerprint(accountName) {
+    const a = (typeof acct === 'function' && acct()) || null;
+    if (!a || String(a.name) !== String(accountName)) return null; // 账户不匹配：禁用缓存
+    const funds = Array.isArray(a.funds) ? a.funds : [];
+    return JSON.stringify([
+      funds.map(f => f ? [f.code, f.amount, f.cost, f.costBasis] : null),
+      Array.isArray(a.strategy) ? a.strategy : [],
+      Array.isArray(a.closedPositions) ? a.closedPositions : []
+    ]);
+  }
   function readAnalysisExportCache(accountName) {
     try {
       const raw = localStorage.getItem(ANALYSIS_EXPORT_CACHE_KEY);
@@ -1387,6 +1400,8 @@
       if (!cached || !cached.account || !cached.jsonText || !Number.isFinite(cached.ts)) return null;
       if (cached.account !== accountName) return null;
       if (Date.now() - cached.ts > ANALYSIS_EXPORT_CACHE_TTL_MS) return null;
+      // 指纹缺失（旧版本写入的缓存）或与当前本地持仓不一致 → 一律视为无缓存，重新导出
+      if (cached.fp !== analysisExportLocalFingerprint(accountName)) return null;
       return cached;
     } catch (cacheErr) {
       return null;
@@ -1394,7 +1409,10 @@
   }
   function writeAnalysisExportCache(accountName, jsonText) {
     try {
-      localStorage.setItem(ANALYSIS_EXPORT_CACHE_KEY, JSON.stringify({ account: accountName, jsonText, ts: Date.now() }));
+      localStorage.setItem(ANALYSIS_EXPORT_CACHE_KEY, JSON.stringify({
+        account: accountName, jsonText, ts: Date.now(),
+        fp: analysisExportLocalFingerprint(accountName)
+      }));
     } catch (cacheErr) {
       console.warn('[analysis-export] 缓存写入失败（不影响本次复制）:', cacheErr && cacheErr.message);
     }
@@ -1633,7 +1651,13 @@
         // P3.19：meta 缺失时回退到内存中已由 applyAccounts 合并的策略，避免登录恢复路径把策略清空
         else if (existing && Array.isArray(existing.strategy) && existing.strategy.length) acc.strategy = existing.strategy.slice();
         else if (!Array.isArray(acc.strategy)) acc.strategy = [];
-        
+
+        // 2026-12-17：持仓「以本地为准」——syncMeta.funds 存在（含空数组=已清仓）时不被
+        // 服务端 portfolio 表快照还原：清仓/调仓后点同步不再打回旧持仓（与服务端
+        // loadUserAccounts 同一规则，保证本地 UI 与导出 JSON / AI 分析一致）。
+        if (meta && Array.isArray(meta.funds)) {
+          acc.funds = meta.funds.map(f => (f && typeof f === 'object') ? Object.assign({}, f) : f);
+        }
         // Preserve children array if it exists in memory
         const oldAccount = s.accounts[acc.name];
         if (oldAccount && Array.isArray(oldAccount.children)) {

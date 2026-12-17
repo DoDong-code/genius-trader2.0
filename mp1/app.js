@@ -444,8 +444,18 @@ App({
       if (!acc) return;
       const isSync = acc.accountType === 'sync' || (!acc.accountType && acc.__source);
       if (!isSync) return;
+      // 2026-12-17：持仓「以本地为准」（与网页端 buildSyncMeta 同构）——同步账户内存中的
+      // funds（含空数组=已清仓）写入 syncMeta，服务端 AI 分析 / 导出 JSON 据此覆盖
+      // portfolio 表快照；清仓/调仓后不再被服务端旧数据还原。
+      const entry = {};
       if (Array.isArray(acc.strategy) && acc.strategy.length) {
-        meta[name] = { ...(meta[name] || {}), strategy: acc.strategy.slice() };
+        entry.strategy = acc.strategy.slice();
+      }
+      if (Array.isArray(acc.funds)) {
+        entry.funds = acc.funds.map(f => (f && typeof f === 'object') ? Object.assign({}, f) : f);
+      }
+      if (entry.strategy || Array.isArray(entry.funds)) {
+        meta[name] = Object.assign({}, meta[name] || {}, entry);
       }
     });
     return meta;
@@ -638,6 +648,12 @@ App({
         }
         if (oldAccount && Array.isArray(oldAccount.children)) acc.children = oldAccount.children.slice();
         if (!Array.isArray(acc.strategy)) acc.strategy = [];
+
+        // 2026-12-17：持仓「以本地为准」——cloudMeta.funds 存在（含空数组=已清仓）时不被
+        // 服务端 portfolio 表快照还原（与网页端 refreshSyncedAccounts 同一规则）。
+        if (cloudMeta && Array.isArray(cloudMeta.funds)) {
+          acc.funds = cloudMeta.funds.map(f => (f && typeof f === 'object') ? Object.assign({}, f) : f);
+        }
         
         this.globalData.accounts[acc.name] = acc;
       });
