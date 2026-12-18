@@ -18,6 +18,9 @@ const {
 } = require('../services/sourceCredentials');
 const { normalizeProviderAccounts } = require('../services/importProvider');
 const { replaceSyncedAccount, clearSyncedAccountsBySource } = require('../services/portfolioService');
+// 2026-12-18（二轮）：登录/同步成功后重置估值熔断器——否则 401 长冷却（内存态）
+// 会把重新登录后的新凭证也掐死（0ms 静默跳过），表现为「凭证恢复了但同步/估值还是不行」。
+const { resetProviderBreaker } = require('../services/providerEstimate');
 
 function readJsonBody(request) {
   return new Promise((resolve, reject) => {
@@ -70,6 +73,7 @@ async function handleProviderApi(request, response, url, userId = 0) {
         const state = await provider.checkQRCode(qrId);
         if (state.state === 'confirmed' && state.token) {
           await saveCredential({ source_name: sourceName, token: state.token, status: 'connected' }, userId);
+          resetProviderBreaker(sourceName, userId);
         }
         return sendJson(response, 200, { success: true, ...state });
       }
@@ -97,6 +101,7 @@ async function handleProviderApi(request, response, url, userId = 0) {
         user_info: result.user_info,
         status: 'connected'
       }, userId);
+      resetProviderBreaker(sourceName, userId);
       return sendJson(response, 200, { success: true, message: '登录成功' });
     }
 
@@ -179,6 +184,8 @@ async function handleProviderApi(request, response, url, userId = 0) {
           user_info: credential.user_info,
           status: 'connected'
         }, userId);
+        // 同步成功 = 凭证实测有效，立即解除该源的估值熔断（新登录/换 token 后不再等冷却）
+        resetProviderBreaker(sourceName, userId);
         if (progress) { progress.touchDone(); progress.success(); }
         return sendJson(response, 200, {
           success: true,

@@ -53,7 +53,10 @@ function breakerRecordFailure(sourceName, userId, err) {
   const key = breakerKey(sourceName, userId);
   const st = providerBreaker.get(key) || { fails: 0, until: 0 };
   st.fails += 1;
-  const authExpired = Boolean(err && (err.statusCode === 401 || /401|未登录|登录已过期/i.test(String(err.message || ''))));
+  // 2026-12-18（二轮）：收紧登录过期判定——只认结构化 statusCode===401 或明确的
+  // 「未登录/登录已过期」文案。此前裸匹配 /401/ 会把第三方偶发错误页误判成登录过期，
+  // 触发 disconnectCredential 清空凭证 → 同步直接报「未登录」。
+  const authExpired = Boolean(err && (err.statusCode === 401 || /未登录|登录已过期/i.test(String(err.message || ''))));
   if (authExpired && st.fails >= 1) {
     // 登录过期：不再无意义重试（旧逻辑把它吞成 ok=false 风暴），长冷却 + 断开凭证
     st.until = Date.now() + PROVIDER_BREAKER_AUTH_COOLDOWN_MS;
@@ -67,6 +70,29 @@ function breakerRecordFailure(sourceName, userId, err) {
   } else {
     providerBreaker.set(key, st);
   }
+}
+
+// 2026-12-18（二轮）：重新登录第三方后必须重置熔断器。
+// 此前 401 长冷却（60min）只存内存，用户重新登录拿到新 token 后旧冷却仍然生效，
+// 估值/预拉取继续 0ms 静默跳过——这是「凭证恢复了但同步/估值还是不行」的直接根因。
+// 登录成功（saveCredential）与同步成功（import）后调用本函数，立即恢复该源请求。
+function resetProviderBreaker(sourceName, userId = 0) {
+  const key = breakerKey(sourceName, userId);
+  if (providerBreaker.delete(key)) {
+    console.log(`[estimate][breaker] ${sourceName} user=${userId} 熔断已重置（凭证已更新）`);
+  }
+}
+
+// 跳过原因节流日志：每 source|user 60s 最多一条，避免风暴刷屏（此前 0ms 跳过完全静默，
+// 日志只有 ok=false latency=0ms，无法分辨熔断/凭证缺失/真失败）。
+const lastSkipLog = new Map();
+function logSkipOnce(sourceName, userId, reason) {
+  const key = `${breakerKey(sourceName, userId)}|${reason}`;
+  const now = Date.now();
+  const last = lastSkipLog.get(key) || 0;
+  if (now - last < 60000) return;
+  lastSkipLog.set(key, now);
+  console.warn(`[estimate][skip] source=${sourceName} user=${userId} reason=${reason}`);
 }
 
 // P3.3: bounded LRU + TTL cache.
@@ -167,7 +193,10 @@ async function preFetchAllProviderEstimates(sourceName, userId, signal) {
   lastBulkFetchTime.set(cacheKey, now);
 
   const credential = await getCredential(sourceName, userId);
-  if (!credential || credential.status !== 'connected' || !credential.token) return;
+  if (!credential || credential.status !== 'connected' || !credential.token) {
+    logSkipOnce(sourceName, userId, 'no-credential');
+    return;
+  }
 
   const provider = getProvider(sourceName);
   if (!provider) return;
@@ -279,10 +308,16 @@ function getBulkFetchPromise(sourceName, userId) {
 
 async function tryProviderEstimate(sourceName, code, amount, userId = 0) {
   // 2026-12-18：熔断器开着 → 直接跳过（不占用并发闸门、不打第三方）
-  if (breakerOpen(sourceName, userId)) return null;
+  if (breakerOpen(sourceName, userId)) {
+    logSkipOnce(sourceName, userId, 'breaker-open');
+    return null;
+  }
   // 凭证严格按登录账户隔离：每个账号只使用自己登录的第三方
   const credential = await getCredential(sourceName, userId);
-  if (!credential || credential.status !== 'connected' || !credential.token) return null;
+  if (!credential || credential.status !== 'connected' || !credential.token) {
+    logSkipOnce(sourceName, userId, 'no-credential');
+    return null;
+  }
   const provider = getProvider(sourceName);
   if (!provider || typeof provider.fetch_estimate !== 'function') return null;
   provider.setToken(credential.token);
@@ -346,7 +381,10 @@ async function fetchProviderEstimate(code, amount, options = {}) {
   // 当前基金的实际估值由下方单基金请求兜底层按「先到先得」返回，批量预拉取仅用于暖其它基金缓存。
   // 2026-12-18：熔断器开着 → 跳过该源的 bulk 预拉取；失败计入熔断。
   targetSources.forEach(src => {
-    if (breakerOpen(src, userId)) return;
+    if (breakerOpen(src, userId)) {
+      logSkipOnce(src, userId, 'breaker-open');
+      return;
+    }
     getBulkFetchPromise(src, userId).then(
       () => breakerRecordSuccess(src, userId),
       e => {
@@ -416,6 +454,7 @@ module.exports = {
   fetchProviderEstimate,
   tryProviderEstimate,
   normalizeProviderEstimate,
+  resetProviderBreaker,
   PROVIDER_ORDER,
   stats
 };
