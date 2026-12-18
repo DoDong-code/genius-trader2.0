@@ -8,13 +8,16 @@
  * - 单个 Provider 有超时保护，失败不影响兜底
  * - 结果带 30 秒内存缓存，避免前端轮询频繁请求第三方
  */
-const { getCredential } = require('./sourceCredentials');
+const { getCredential, disconnectCredential } = require('./sourceCredentials');
 const { getProvider } = require('../providers/registry');
 
 const PROVIDER_ORDER = ['xiaobeiyangji', 'yangjibao'];
 // 微信端短名 → 服务端内部名；内部名原样透传，不影响网页端现有行为
 const SOURCE_ALIASES = { xbyj: 'xiaobeiyangji', yjb: 'yangjibao' };
-const PROVIDER_TIMEOUT_MS = 2500;
+// 2026-12-18：2500 → 8000（与 BULK_FETCH_TIMEOUT_MS 对齐）。此前 race 超时不会取消底层
+// fetch（僵尸请求占并发闸门最长 30s），现 tryProviderEstimate 用 AbortController 真实取消，
+// 超时成本只剩用户等待；配合下方熔断器（连续失败即冷却），慢源/挂源不再拖垮链路。
+const PROVIDER_TIMEOUT_MS = 8000;
 const CACHE_TTL_MS = 300000; // 5 minutes TTL as requested
 const ESTIMATE_CACHE_MAX = 2000; // P3.3: hard cap on fund codes kept in memory
 // P3.10-DATA：批量预拉取（小倍/养基宝持仓估值）整体超时护栏。
@@ -25,6 +28,46 @@ const ESTIMATE_CACHE_MAX = 2000; // P3.3: hard cap on fund codes kept in memory
 // （灰「估值」），不再无限等待第三方。这是修复真实 hang，不是用 timeout 掩盖——底层
 // provider 的 30s 超时仍在，本护栏只是让「慢/挂」的第三方不再阻塞用户请求。
 const BULK_FETCH_TIMEOUT_MS = 8000;
+
+// ─── 2026-12-18 熔断器：第三方持续失败时停止风暴（内存/并发闸门/日志全被它拖垮）───
+// key = `${source}|${userId}` → { fails, until }。
+// - 连续失败 ≥ PROVIDER_BREAKER_FAILS → 冷却 PROVIDER_BREAKER_COOLDOWN_MS 内直接跳过该源；
+// - 401（登录过期）→ 长冷却 PROVIDER_BREAKER_AUTH_COOLDOWN_MS + 断开凭证（前端提示重登）；
+// - 任一成功 → 立即清零。冷却结束自动放行一次试探。
+const PROVIDER_BREAKER_FAILS = 3;
+const PROVIDER_BREAKER_COOLDOWN_MS = 5 * 60 * 1000;
+const PROVIDER_BREAKER_AUTH_COOLDOWN_MS = 60 * 60 * 1000;
+const providerBreaker = new Map();
+
+function breakerKey(sourceName, userId) {
+  return `${String(sourceName)}|${Number(userId) || 0}`;
+}
+function breakerOpen(sourceName, userId) {
+  const st = providerBreaker.get(breakerKey(sourceName, userId));
+  return Boolean(st && st.until > Date.now());
+}
+function breakerRecordSuccess(sourceName, userId) {
+  providerBreaker.delete(breakerKey(sourceName, userId));
+}
+function breakerRecordFailure(sourceName, userId, err) {
+  const key = breakerKey(sourceName, userId);
+  const st = providerBreaker.get(key) || { fails: 0, until: 0 };
+  st.fails += 1;
+  const authExpired = Boolean(err && (err.statusCode === 401 || /401|未登录|登录已过期/i.test(String(err.message || ''))));
+  if (authExpired && st.fails >= 1) {
+    // 登录过期：不再无意义重试（旧逻辑把它吞成 ok=false 风暴），长冷却 + 断开凭证
+    st.until = Date.now() + PROVIDER_BREAKER_AUTH_COOLDOWN_MS;
+    providerBreaker.set(key, st);
+    disconnectCredential(sourceName, Number(userId) || 0).catch(() => {});
+    console.warn(`[estimate][breaker] ${sourceName} user=${userId} 凭证失效（401），冷却 ${PROVIDER_BREAKER_AUTH_COOLDOWN_MS / 60000} 分钟，请重新登录第三方`);
+  } else if (st.fails >= PROVIDER_BREAKER_FAILS) {
+    st.until = Date.now() + PROVIDER_BREAKER_COOLDOWN_MS;
+    providerBreaker.set(key, st);
+    console.warn(`[estimate][breaker] ${sourceName} user=${userId} 连续失败 ${st.fails} 次，冷却 ${PROVIDER_BREAKER_COOLDOWN_MS / 60000} 分钟`);
+  } else {
+    providerBreaker.set(key, st);
+  }
+}
 
 // P3.3: bounded LRU + TTL cache.
 // The previous implementation used a bare `Map` that grew forever: every fund
@@ -114,7 +157,7 @@ function normalizeProviderEstimate(provider, raw, code, amount) {
 }
 
 // 批量预拉取第三方估值并填充至全局缓存，实现 O(1) 毫秒级极速响应
-async function preFetchAllProviderEstimates(sourceName, userId) {
+async function preFetchAllProviderEstimates(sourceName, userId, signal) {
   const cacheKey = `${sourceName}:${userId}`;
   const now = Date.now();
   // 限流保护：30秒内不重复向第三方服务器发起批量请求
@@ -133,12 +176,12 @@ async function preFetchAllProviderEstimates(sourceName, userId) {
   if (sourceName === 'xiaobeiyangji') {
     try {
       // 1. 获取持仓列表以提取持仓基金代码，不消耗额外耗时
-      const data = await provider._request('POST', '/yangji-api/api/get-hold-list', provider._commonBody());
+      const data = await provider._request('POST', '/yangji-api/api/get-hold-list', provider._commonBody(), signal);
       const items = ((data && data.list) || []).filter(item => item && item.money);
       if (items.length) {
         const codes = items.map(item => String(item.code));
         // 2. 一次性批量获取所有持仓基金的盘中估值
-        const navList = await provider._getOptionalChangeNav(codes);
+        const navList = await provider._getOptionalChangeNav(codes, signal);
         for (const item of (navList || [])) {
           const code = String(item.code);
           const valuation = Number(item.valuation);
@@ -174,10 +217,10 @@ async function preFetchAllProviderEstimates(sourceName, userId) {
   } else if (sourceName === 'yangjibao') {
     try {
       // 1. 批量获取养基宝多账户
-      const accounts = await provider.fetchAccounts();
+      const accounts = await provider.fetchAccounts(signal);
       for (const account of accounts) {
         // 2. 获取该账户下的所有持仓（已自带估值 nv_info，单次请求即可拿全）
-        const rawHoldings = await provider._fetchRawHoldings(account.account_id);
+        const rawHoldings = await provider._fetchRawHoldings(account.account_id, signal);
         for (const holding of rawHoldings) {
           const code = String(holding.code);
           const nvInfo = holding.nv_info || {};
@@ -216,13 +259,17 @@ function withBulkTimeout(promise, cacheKey) {
 }
 
 // 采用 Promise 共享机制，防止并发请求时重复调用批量接口
+// 2026-12-18：整体超时同时真实 abort 底层请求（此前超时后僵尸 fetch 继续占用并发闸门与 socket）
 function getBulkFetchPromise(sourceName, userId) {
   const cacheKey = `${sourceName}:${userId}`;
   if (pendingBulkFetches.has(cacheKey)) {
     return withBulkTimeout(pendingBulkFetches.get(cacheKey), cacheKey);
   }
 
-  const promise = preFetchAllProviderEstimates(sourceName, userId).finally(() => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), BULK_FETCH_TIMEOUT_MS);
+  const promise = preFetchAllProviderEstimates(sourceName, userId, controller.signal).finally(() => {
+    clearTimeout(timer);
     pendingBulkFetches.delete(cacheKey);
   });
 
@@ -231,6 +278,8 @@ function getBulkFetchPromise(sourceName, userId) {
 }
 
 async function tryProviderEstimate(sourceName, code, amount, userId = 0) {
+  // 2026-12-18：熔断器开着 → 直接跳过（不占用并发闸门、不打第三方）
+  if (breakerOpen(sourceName, userId)) return null;
   // 凭证严格按登录账户隔离：每个账号只使用自己登录的第三方
   const credential = await getCredential(sourceName, userId);
   if (!credential || credential.status !== 'connected' || !credential.token) return null;
@@ -238,12 +287,26 @@ async function tryProviderEstimate(sourceName, code, amount, userId = 0) {
   if (!provider || typeof provider.fetch_estimate !== 'function') return null;
   provider.setToken(credential.token);
 
-  const value = await Promise.race([
-    Promise.resolve(provider.fetch_estimate(code)),
-    new Promise((_, reject) => setTimeout(() => reject(new Error('provider-timeout')), PROVIDER_TIMEOUT_MS))
-  ]);
-  if (!value) return null;
-  return normalizeProviderEstimate(provider, value, code, amount);
+  // 2026-12-18：真实取消——超时 race reject 的同时 abort 底层 fetch，
+  // 僵尸请求不再占用全局并发闸门（withLimit max=6）与 socket/缓冲（内存超标根因）。
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
+  try {
+    const value = await Promise.race([
+      Promise.resolve(provider.fetch_estimate(code, { signal: controller.signal })),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('provider-timeout')), PROVIDER_TIMEOUT_MS))
+    ]);
+    breakerRecordSuccess(sourceName, userId);
+    if (!value) return null;
+    return normalizeProviderEstimate(provider, value, code, amount);
+  } catch (err) {
+    breakerRecordFailure(sourceName, userId, err);
+    return null;
+  } finally {
+    clearTimeout(timer);
+    // 超时兜底 abort（正常路径 fetch 已结束，abort 无副作用）
+    try { controller.abort(); } catch (e) { /* 忽略 */ }
+  }
 }
 
 /**
@@ -281,10 +344,16 @@ async function fetchProviderEstimate(code, amount, options = {}) {
   // 2. 后台预热其余基金缓存（Promise 合并 + 整体超时护栏），不阻塞当前基金的估值返回——
   // 避免「等全量持仓批量拉完」才轮到当前基金，也避免一个源慢拖住另一个源。
   // 当前基金的实际估值由下方单基金请求兜底层按「先到先得」返回，批量预拉取仅用于暖其它基金缓存。
+  // 2026-12-18：熔断器开着 → 跳过该源的 bulk 预拉取；失败计入熔断。
   targetSources.forEach(src => {
-    getBulkFetchPromise(src, userId).catch(e => {
-      console.warn(`[estimate][bulk-fail] source=${src} user=${userId} err=${e && e.message}`);
-    });
+    if (breakerOpen(src, userId)) return;
+    getBulkFetchPromise(src, userId).then(
+      () => breakerRecordSuccess(src, userId),
+      e => {
+        console.warn(`[estimate][bulk-fail] source=${src} user=${userId} err=${e && e.message}`);
+        breakerRecordFailure(src, userId, e);
+      }
+    );
   });
 
   // 3. 批量预拉取后再次查缓存（大概率已填充）

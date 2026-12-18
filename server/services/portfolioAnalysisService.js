@@ -54,10 +54,15 @@ async function loadUserAccounts(userId) {
     // 即视为本地显式编辑结果，覆盖 portfolio 表快照。与 strategy 的 syncMeta 机制完全同构：
     // 两端（Web/mp1）清仓/调仓后把当前持仓写入 syncMeta，服务端 AI 分析 / 导出 JSON / 外部
     // API 统一生效；legacy 数据（syncMeta 无 funds 字段）维持服务端权威，行为不变。
-    const metaFunds = (state && state.syncMeta && state.syncMeta[acc.name]
-      && Array.isArray(state.syncMeta[acc.name].funds))
-      ? state.syncMeta[acc.name].funds
-      : null;
+    // 2026-12-18（时间戳决胜）：meta.funds 若早于 portfolio 表最近一次第三方 import
+    // （updatedAt），一律让位给 provider 最新持仓——修复「第三方同步了新持仓但导出
+    // JSON/UI 仍是本地旧快照」的压制问题；本地在 import 之后的编辑（fundsUpdatedAt 更新）
+    // 仍然本地为准。legacy 无时间戳视为 0 → provider 优先，防止旧快照永久压制。
+    const metaEntry = (state && state.syncMeta && state.syncMeta[acc.name]) || null;
+    const metaFundsRaw = (metaEntry && Array.isArray(metaEntry.funds)) ? metaEntry.funds : null;
+    const metaFundsTs = (metaEntry && Number(metaEntry.fundsUpdatedAt)) || 0;
+    const serverTs = Number(acc.updatedAt) || 0;
+    const metaFunds = (metaFundsRaw && metaFundsTs >= serverTs) ? metaFundsRaw : null;
     const merged = {
       ...acc,
       funds: metaFunds

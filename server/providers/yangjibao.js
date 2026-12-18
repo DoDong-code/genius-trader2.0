@@ -37,7 +37,7 @@ class YangJiBaoProvider extends BaseProvider {
     return crypto.createHash('md5').update(signStr, 'utf8').digest('hex');
   }
 
-  async _request(method, path, body) {
+  async _request(method, path, body, signal) {
     const timestamp = Math.floor(Date.now() / 1000);
     const headers = {
       'Request-Time': String(timestamp),
@@ -49,10 +49,12 @@ class YangJiBaoProvider extends BaseProvider {
     // Phase 3.3-H：provider 出站请求经全局并发闸门（与股票行情/Yahoo 共享同一把锁），
     // 封住"第二条无界外部 HTTP 路径"——providerEstimate 的 per-fund 兜底 tryProviderEstimate
     // 在冷缓存/批量预取失败时可能 fan-out 至 2×基金数且不受限。
+    // 2026-12-18：支持外部 signal（估值层超时真实取消，僵尸请求不再占用并发闸门）。
     const result = await withLimit(async () => {
       const response = await fetchWithTimeout(this.BASE_URL + path, {
         timeout: 30000,
         method,
+        signal: signal || undefined,
         headers,
         body: body ? JSON.stringify(body) : undefined
       });
@@ -110,9 +112,9 @@ class YangJiBaoProvider extends BaseProvider {
     };
   }
 
-  async fetchAccounts() {
+  async fetchAccounts(signal) {
     this._requireLogin();
-    const data = await this._request('GET', '/user_account');
+    const data = await this._request('GET', '/user_account', undefined, signal);
     const list = (data && data.list) || [];
     if (!Array.isArray(list)) return [];
     return list
@@ -141,19 +143,20 @@ class YangJiBaoProvider extends BaseProvider {
     }).filter(Boolean);
   }
 
-  async _fetchRawHoldings(accountId) {
+  async _fetchRawHoldings(accountId, signal) {
     this._requireLogin();
-    const data = await this._request('GET', `/fund_hold?account_id=${encodeURIComponent(accountId)}`);
+    const data = await this._request('GET', `/fund_hold?account_id=${encodeURIComponent(accountId)}`, undefined, signal);
     const list = Array.isArray(data) ? data : [];
     return list;
   }
 
-  async fetch_estimate(fundCode) {
+  async fetch_estimate(fundCode, options = {}) {
+    const signal = options.signal || undefined;
     this._requireLogin();
     try {
-      const accounts = await this.fetchAccounts();
+      const accounts = await this.fetchAccounts(signal);
       for (const account of accounts) {
-        const rawHoldings = await this._fetchRawHoldings(account.account_id);
+        const rawHoldings = await this._fetchRawHoldings(account.account_id, signal);
         const holding = rawHoldings.find(item => String(item.code) === String(fundCode));
         if (!holding) continue;
         const nvInfo = holding.nv_info || {};
@@ -173,6 +176,9 @@ class YangJiBaoProvider extends BaseProvider {
       }
       return null;
     } catch (e) {
+      // 2026-12-18：登录过期（401）与 HTTP/接口错误上抛——估值层据此熔断并断开凭证，
+      // 提示用户重新登录；「该基金无数据」仍返回 null 走本地引擎兜底。
+      if (e && (e.statusCode || /abort|timeout/i.test(String(e.message || '')))) throw e;
       return null;
     }
   }

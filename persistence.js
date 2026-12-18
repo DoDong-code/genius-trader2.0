@@ -824,7 +824,11 @@
         // 和本地清仓/调仓/手动编辑（显式覆盖）。
         const entry={};
         if(Array.isArray(account.strategy)&&account.strategy.length)entry.strategy=account.strategy.slice();
-        if(Array.isArray(account.funds))entry.funds=account.funds.map(f=>f&&typeof f==='object'?Object.assign({},f):f);
+        if(Array.isArray(account.funds)){
+          entry.funds=account.funds.map(f=>f&&typeof f==='object'?Object.assign({},f):f);
+          // 2026-12-18：时间戳决胜——provider import 更新 portfolio 表后，早于它的本地快照让位
+          entry.fundsUpdatedAt=Date.now();
+        }
         if(entry.strategy||Array.isArray(entry.funds))syncMeta[name]=entry;
       }
     });

@@ -1655,7 +1655,9 @@
         // 2026-12-17：持仓「以本地为准」——syncMeta.funds 存在（含空数组=已清仓）时不被
         // 服务端 portfolio 表快照还原：清仓/调仓后点同步不再打回旧持仓（与服务端
         // loadUserAccounts 同一规则，保证本地 UI 与导出 JSON / AI 分析一致）。
-        if (meta && Array.isArray(meta.funds)) {
+        // 2026-12-18（时间戳决胜）：本地快照早于第三方最近一次 import（acc.updatedAt）时
+        // 让位给 provider 最新持仓——点「同步」能看到第三方新买入/新清仓的基金。
+        if (meta && Array.isArray(meta.funds) && (Number(meta.fundsUpdatedAt) || 0) >= (Number(acc.updatedAt) || 0)) {
           acc.funds = meta.funds.map(f => (f && typeof f === 'object') ? Object.assign({}, f) : f);
         }
         // Preserve children array if it exists in memory

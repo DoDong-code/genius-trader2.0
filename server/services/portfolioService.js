@@ -184,10 +184,12 @@ async function replaceSyncedAccount(accountName, funds, userId = 0, sourceName =
 async function listSyncedAccounts(userId = 0) {
   const rows = await all(`
     SELECT p.account_id, p.fund_code, p.shares, p.cost, p.amount, p.category, p.transactions,
-           p.source_name, f.fund_name
+           p.source_name, f.fund_name, MAX(p.updated_at) AS account_updated_at
     FROM portfolio p
     JOIN fund f ON f.fund_code = p.fund_code
     WHERE p.is_synced = 1 AND p.converted_at IS NULL AND p.user_id = ?
+    GROUP BY p.account_id, p.source_name, p.fund_code, f.fund_name,
+             p.shares, p.cost, p.amount, p.category, p.transactions, p.created_at
     ORDER BY p.account_id, p.created_at
   `, [userId]);
 
@@ -200,7 +202,10 @@ async function listSyncedAccounts(userId = 0) {
         source_name: String(row.source_name || ''),
         funds: [],
         strategy: [],
-        closedPositions: []
+        closedPositions: [],
+        // 2026-12-18：账户级服务端更新时间（epoch ms）——与 syncMeta.fundsUpdatedAt 做
+        // 时间戳决胜（meta 更新→本地为准；第三方 import 更晚→provider 为准）。
+        updatedAt: row.account_updated_at ? Date.parse(String(row.account_updated_at).replace(' ', 'T')) || 0 : 0
       });
     }
     const account = byAccount.get(accountName);

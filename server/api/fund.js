@@ -134,7 +134,7 @@ function readJsonBody(request) {
     request.on('end', () => {
       try {
         const raw = chunks.length ? Buffer.concat(chunks).toString('utf8') : '';
-        if (total > 512 * 1024) console.log('[DIAG] large request body bytes=' + total);
+        if (total > 512 * 1024) console.log('[DIAG] large request body bytes=' + total + ' path=' + (request.url || '?') + ' method=' + request.method);
         resolve(raw ? JSON.parse(raw) : {});
       } catch (e) {
         reject(Object.assign(new Error('Invalid JSON'), { statusCode: 400 }));

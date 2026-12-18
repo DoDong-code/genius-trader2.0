@@ -53,14 +53,16 @@ class XiaoBeiYangJiProvider extends BaseProvider {
     };
   }
 
-  async _request(method, path, body) {
+  async _request(method, path, body, signal) {
     // Phase 3.3-H：provider 出站请求经全局并发闸门（与股票行情/Yahoo 共享同一把锁），
     // 封住"第二条无界外部 HTTP 路径"——providerEstimate 的 per-fund 兜底 tryProviderEstimate
     // 在冷缓存/批量预取失败时可能 fan-out 至 2×基金数且不受限。
+    // 2026-12-18：支持外部 signal（估值层 2.5s/8s 超时真实取消，僵尸请求不再占用并发闸门）。
     const result = await withLimit(async () => {
       const response = await fetchWithTimeout(this.BASE_URL + path, {
         timeout: 30000,
         method,
+        signal: signal || undefined,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${this._token || ''}`,
@@ -110,9 +112,9 @@ class XiaoBeiYangJiProvider extends BaseProvider {
     };
   }
 
-  async fetchAccounts() {
+  async fetchAccounts(signal) {
     this._requireLogin();
-    const data = await this._request('POST', '/yangji-api/api/get-account-list', this._commonBody());
+    const data = await this._request('POST', '/yangji-api/api/get-account-list', this._commonBody(), signal);
     const list = (data && data.accountList) || [];
     if (!Array.isArray(list)) return [];
     return list
@@ -163,7 +165,7 @@ class XiaoBeiYangJiProvider extends BaseProvider {
     });
   }
 
-  async _getOptionalChangeNav(codes) {
+  async _getOptionalChangeNav(codes, signal) {
     const today = new Date();
     const yesterday = new Date(Date.now() - 86400000);
     const toDate = d => d.toISOString().slice(0, 10);
@@ -176,10 +178,10 @@ class XiaoBeiYangJiProvider extends BaseProvider {
       codeArr: codes,
       ...this._commonBody()
     };
-    return this._request('POST', '/yangji-api/api/get-optional-change-nav', body);
+    return this._request('POST', '/yangji-api/api/get-optional-change-nav', body, signal);
   }
 
-  async _getFundDetail(fundCode) {
+  async _getFundDetail(fundCode, signal) {
     const body = {
       code: String(fundCode),
       accountId: 0,
@@ -189,13 +191,14 @@ class XiaoBeiYangJiProvider extends BaseProvider {
       fromType: 'home',
       ...this._commonBody()
     };
-    return this._request('POST', '/yangji-api/api/get-fund-detail-v310', body);
+    return this._request('POST', '/yangji-api/api/get-fund-detail-v310', body, signal);
   }
 
-  async fetch_estimate(fundCode) {
+  async fetch_estimate(fundCode, options = {}) {
+    const signal = options.signal || undefined;
     this._requireLogin();
     try {
-      const navList = await this._getOptionalChangeNav([String(fundCode)]);
+      const navList = await this._getOptionalChangeNav([String(fundCode)], signal);
       const item = (navList || []).find(x => String(x.code) === String(fundCode));
       if (!item) return null;
       const valuation = Number(item.valuation);
@@ -213,7 +216,7 @@ class XiaoBeiYangJiProvider extends BaseProvider {
         // valuation=0 时，尝试从持仓详情(get-fund-detail)拿 dailyYield
         // 小倍 APP 的"估算"值就来自这个字段，比本地引擎准确得多
         try {
-          const detail = await this._getFundDetail(fundCode);
+          const detail = await this._getFundDetail(fundCode, signal);
           const dailyYield = Number(detail && detail.dailyYield);
           if (Number.isFinite(dailyYield) && dailyYield !== 0) {
             // dailyYield 是小数（如 0.0201 = +2.01%），转为百分比
@@ -223,6 +226,7 @@ class XiaoBeiYangJiProvider extends BaseProvider {
             return null; // 真的没数据才回退本地引擎
           }
         } catch (e) {
+          if (e && e.statusCode) throw e; // 2026-12-18：登录过期/HTTP 错误上抛（估值层熔断+断凭证），不再吞成 null
           return null;
         }
       }
@@ -232,7 +236,7 @@ class XiaoBeiYangJiProvider extends BaseProvider {
 
       let fundName = '';
       try {
-        const detail = await this._getFundDetail(fundCode);
+        const detail = await this._getFundDetail(fundCode, signal);
         fundName = String((detail && detail.name) || '');
       } catch (e) { /* 名称获取失败不影响估值 */ }
 
@@ -249,6 +253,9 @@ class XiaoBeiYangJiProvider extends BaseProvider {
         trade_date: tradeDate
       };
     } catch (e) {
+      // 2026-12-18：登录过期（401）与 HTTP/接口错误上抛——估值层据此熔断并断开凭证，
+      // 提示用户重新登录；「该基金无数据」仍返回 null 走本地引擎兜底。
+      if (e && (e.statusCode || /abort|timeout/i.test(String(e.message || '')))) throw e;
       return null;
     }
   }
