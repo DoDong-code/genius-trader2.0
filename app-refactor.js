@@ -6,7 +6,7 @@
   const root=document.querySelector('#view-root'),title=document.querySelector('#page-title');
   let view='portfolio',editing=false,selected=new Set();
   const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const money=n=>Math.round(n).toLocaleString('zh-CN'), acct=()=>s.accounts[s.getActive()];
+  const money=n=>Math.round(n).toLocaleString('zh-CN'), acct=()=>s.accounts[s.getActive()]||{name:'',funds:[],strategy:[],closedPositions:[]};
   const money2=n=>{const v=Number(n)||0;return (v<0?'−':'')+Math.abs(v).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});};
   // 今日收益统一口径：优先用已刷新的 todayEstimate，兜底 amount × today（与持仓列表/详情抽屉同一数据源）
   const todayProfitOf=f=>Number.isFinite(Number(f&&f.todayEstimate))?Number(f.todayEstimate):((Number(f&&f.amount)||0)*(Number(f&&f.today)||0));

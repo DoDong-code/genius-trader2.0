@@ -1684,6 +1684,19 @@
     });
     if(!response.ok)throw new Error('HTTP '+response.status);
     const data=await response.json();
+    // 2026-12-18：空快照防护——快照有效账户数为 0 且无 syncAccounts 历史持仓时拒绝恢复。
+    // 根因：删光账户后创建的备份（自动/退出前/手动）是 0 账户快照，恢复它时 applyAccounts
+    // 也返回 true（只校验 accounts 是对象），toast 报「已恢复备份」但数据仍为空，误导用户
+    // 以为备份坏了。此处拒绝恢复并明确提示；含 syncAccounts 历史持仓的快照仍放行。
+    const snap=data&&data.state;
+    const snapValid=snap&&snap.accounts&&typeof snap.accounts==='object'
+      ?Object.values(snap.accounts).filter(a=>a&&typeof a.name==='string'&&Array.isArray(a.funds)):[];
+    const snapSync=snap&&snap.syncAccounts&&typeof snap.syncAccounts==='object'?Object.keys(snap.syncAccounts):[];
+    if(!snapValid.length&&!snapSync.length){
+      console.warn('[BACKUP] restore id='+id+' rejected: empty snapshot (0 accounts, no syncAccounts)');
+      if(typeof window.showToast==='function')window.showToast('该备份为空快照（0 个账户），未执行恢复','warning');
+      return false;
+    }
     const applied=applyAccounts(data&&data.state);
     if(applied){
       // 2026-11-17：备份快照（buildPersisted 形态）不含同步账户持仓，恢复后重建，

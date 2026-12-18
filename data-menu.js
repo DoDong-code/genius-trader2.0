@@ -98,7 +98,7 @@
           }
         });
         if (count === 0) {
-          var fail = dialog('导入失败', '备份中未找到可匹配的账户（账户名需与当前一致）。', '<button type="button" data-cancel>知道了</button>');
+          var fail = dialog('导入失败', '策略备份只向当前已存在的同名账户合并策略（不创建账户）。当前无匹配账户：若账户已清空，请先用「全部」范围导出的备份导入账户，再导入策略。', '<button type="button" data-cancel>知道了</button>');
           fail.addEventListener('click', function (e) { if (e.target.closest('[data-cancel]')) closeDialog(fail); });
           return;
         }
