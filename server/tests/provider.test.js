@@ -307,6 +307,33 @@ test('同步账户删除接口', async () => {
   assert.ok(!(await listSyncedAccounts()).some(a => a.name === '养基宝-测试2'));
 });
 
+test('删除同步账户墓碑：import 过滤不再写回（防复活）', async () => {
+  const { filterTombstonedAccounts, listDeletedSyncAccounts, clearDeletedSyncAccountsBySource } = require('../services/portfolioService');
+  // 删除接口写墓碑
+  await replaceSyncedAccount('养基宝-墓碑', [{
+    code: '000001', name: '测试基金', amount: 100, shares: 100, costNav: 1.0
+  }], 0, 'yangjibao');
+  const resDel = mockResponse();
+  await handleFundApi(
+    mockRequest('POST', { account_id: '养基宝-墓碑' }),
+    resDel,
+    apiUrl('/api/portfolio/delete')
+  );
+  assert.equal(resDel.statusCode, 200);
+  assert.ok((await listDeletedSyncAccounts(0, 'yangjibao')).includes('养基宝-墓碑'));
+  // import 过滤：墓碑账户被跳过，其余保留
+  const tomb = await filterTombstonedAccounts('yangjibao', [
+    { name: '养基宝-墓碑', funds: [{ code: '000001' }] },
+    { name: '养基宝-活跃', funds: [{ code: '000002' }] }
+  ], 0);
+  assert.deepEqual(tomb.skipped, ['养基宝-墓碑']);
+  assert.equal(tomb.accounts.length, 1);
+  assert.equal(tomb.accounts[0].name, '养基宝-活跃');
+  // 清理墓碑，避免污染后续用例
+  await clearDeletedSyncAccountsBySource('yangjibao', 0);
+  assert.ok(!(await listDeletedSyncAccounts(0, 'yangjibao')).includes('养基宝-墓碑'));
+});
+
 test('估值归一化：百分比 → GT 内部比率结构', () => {
   const provider = { sourceName: 'xiaobeiyangji', displayName: '小倍养基' };
   const raw = {

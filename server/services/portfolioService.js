@@ -236,10 +236,64 @@ async function listSyncedAccounts(userId = 0) {
 }
 
 /**
- * 清空某用户的同步账户
+ * 墓碑（tombstone）机制（2026-12-21）：用户删除同步账户后，若不记墓碑，
+ * 下一次第三方 import 会把 provider 仍上报的该账户重新写回 portfolio 表
+ * → 「删掉的账户过一会自动出现」。墓碑存服务端 sync_markers 表
+ * （key TEXT PRIMARY KEY），不走 user_data，天然免疫客户端整包 PUT 的 echo 竞态。
+ * key 形如 deleted-sync-account:{userId}:{sourceName}:{accountName}。
+ */
+const DELETED_SYNC_ACCOUNT_PREFIX = 'deleted-sync-account:';
+
+async function recordDeletedSyncAccount(accountName, sourceName, userId = 0) {
+  const { setSyncMarker } = require('../database/dbAsync');
+  const key = `${DELETED_SYNC_ACCOUNT_PREFIX}${userId}:${String(sourceName || 'unknown')}:${String(accountName)}`;
+  await setSyncMarker(key, Date.now());
+}
+
+async function listDeletedSyncAccounts(userId = 0, sourceName = null) {
+  const { getSyncMarker } = require('../database/dbAsync');
+  const prefix = sourceName == null
+    ? `${DELETED_SYNC_ACCOUNT_PREFIX}${userId}:`
+    : `${DELETED_SYNC_ACCOUNT_PREFIX}${userId}:${String(sourceName)}:`;
+  const rows = await all('SELECT key FROM sync_markers WHERE key LIKE ?', [prefix + '%']);
+  return rows.map(row => {
+    const rest = String(row.key).slice(prefix.length);
+    const idx = rest.indexOf(':');
+    // sourceName 未指定时 rest = "{source}:{accountName}"；指定时 rest = accountName
+    return sourceName == null ? rest.slice(idx + 1) : rest;
+  });
+}
+
+async function clearDeletedSyncAccountsBySource(sourceName, userId = 0) {
+  await run(
+    "DELETE FROM sync_markers WHERE key LIKE ?",
+    [`${DELETED_SYNC_ACCOUNT_PREFIX}${userId}:${String(sourceName)}:%`]
+  );
+}
+
+/**
+ * import 前过滤：跳过用户已删除（墓碑）的账户。返回 { accounts, skipped }。
+ */
+async function filterTombstonedAccounts(sourceName, accounts, userId = 0) {
+  const list = Array.isArray(accounts) ? accounts : [];
+  if (!list.length) return { accounts: [], skipped: [] };
+  const deleted = await listDeletedSyncAccounts(userId, String(sourceName));
+  if (!deleted.length) return { accounts: list, skipped: [] };
+  const deletedSet = new Set(deleted);
+  const kept = list.filter(a => a && !deletedSet.has(String(a.name)));
+  const skipped = list.filter(a => a && deletedSet.has(String(a.name))).map(a => String(a.name));
+  return { accounts: kept, skipped };
+}
+
+/**
+ * 清空某用户的同步账户（2026-12-21：删除即记墓碑，防止下次 import 复活）
  */
 async function clearSyncedAccount(accountName, userId = 0) {
-  await run('DELETE FROM portfolio WHERE user_id = ? AND account_id = ?', [userId, String(accountName)]);
+  const name = String(accountName);
+  const srcRows = await all('SELECT DISTINCT source_name FROM portfolio WHERE user_id = ? AND account_id = ?', [userId, name]);
+  const source = (srcRows[0] && srcRows[0].source_name) || null;
+  await run('DELETE FROM portfolio WHERE user_id = ? AND account_id = ?', [userId, name]);
+  if (source) await recordDeletedSyncAccount(name, source, userId);
 }
 
 /**
@@ -264,6 +318,9 @@ module.exports = {
   replaceSyncedAccount,
   listSyncedAccounts,
   clearSyncedAccount,
+  filterTombstonedAccounts,
+  listDeletedSyncAccounts,
+  clearDeletedSyncAccountsBySource,
   clearSyncedAccountsBySource,
   markSyncedAccountConverted,
   upsertFund

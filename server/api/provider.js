@@ -163,14 +163,19 @@ async function handleProviderApi(request, response, url, userId = 0) {
           for (let i = 0; i < n; i++) progress.fetchOne();
         } : null;
         const payload = await normalizeProviderAccounts(provider, onAccountFetched);
-        // 阶段1：同步账户持仓写入服务端权威库
-        if (progress) {
-          const accounts = (payload.accounts || []);
-          progress.fetchDone(`${accounts.length} 个账户`);
-          progress.persistInit(accounts.length);
-        }
         let persistIdx = 0;
-        for (const account of payload.accounts || []) {
+        // 2026-12-21 墓碑过滤：用户删除过的同步账户不再被 import 写回（防复活）
+        const { filterTombstonedAccounts } = require('../services/portfolioService');
+        const tomb = await filterTombstonedAccounts(sourceName, payload.accounts, userId);
+        if (tomb.skipped.length) {
+          console.log(`[provider] import source=${sourceName} user=${userId} skipped tombstoned accounts: ${tomb.skipped.join(', ')}`);
+        }
+        // 阶段1：同步账户持仓写入服务端权威库（进度按过滤后的账户计数）
+        if (progress) {
+          progress.fetchDone(`${tomb.accounts.length} 个账户`);
+          progress.persistInit(tomb.accounts.length);
+        }
+        for (const account of tomb.accounts) {
           await replaceSyncedAccount(account.name, account.funds, userId, sourceName);
           persistIdx += 1;
           if (progress) progress.persistOne();
@@ -190,7 +195,8 @@ async function handleProviderApi(request, response, url, userId = 0) {
         return sendJson(response, 200, {
           success: true,
           provider: payload.provider,
-          accounts: payload.accounts,
+          accounts: tomb.accounts,
+          skipped_accounts: tomb.skipped,
           persisted: true,
           imported_at: new Date().toISOString()
         });
@@ -212,6 +218,9 @@ async function handleProviderApi(request, response, url, userId = 0) {
       // 仅断开当前登录账户的第三方凭证与同步账户，不影响其他账号
       await disconnectCredential(sourceName, userId);
       await clearSyncedAccountsBySource(sourceName, userId);
+      // 2026-12-21：退出登录同时清除该源的删除墓碑——重新登录后 import 应完整恢复
+      const { clearDeletedSyncAccountsBySource } = require('../services/portfolioService');
+      await clearDeletedSyncAccountsBySource(sourceName, userId);
       provider.logout();
       return sendJson(response, 200, { success: true });
     }
