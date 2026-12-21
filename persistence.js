@@ -826,8 +826,17 @@
         if(Array.isArray(account.strategy)&&account.strategy.length)entry.strategy=account.strategy.slice();
         if(Array.isArray(account.funds)){
           entry.funds=account.funds.map(f=>f&&typeof f==='object'?Object.assign({},f):f);
-          // 2026-12-18：时间戳决胜——provider import 更新 portfolio 表后，早于它的本地快照让位
-          entry.fundsUpdatedAt=Date.now();
+          // 2026-12-21：时间戳决胜致命缺陷修复——此前每次 save（含估值刷新的 system 保存、
+          // 同步回写 echo）都无条件盖 fundsUpdatedAt=Date.now()。实测（生产库 14:33 时间线）：
+          // import 写库 updated_at=14:33:33 → 客户端 echo 保存盖 fundsUpdatedAt=14:33:55 →
+          // 时间戳决胜判「本地更新」→ refreshSyncedAccounts 把旧快照盖回内存 → 同步 toast
+          // 显示成功但内容永远不更新。改为指纹判定：仅当 funds 内容相对上次落库真实变化
+          // （用户清仓/调仓/手动编辑）才盖新时间戳；echo/系统保存保持旧时间戳，让位给
+          // 服务端 import 的 updated_at。
+          const prev=syncMetaStore[name];
+          const unchanged=prev&&Array.isArray(prev.funds)&&prev.funds.length===entry.funds.length
+            &&JSON.stringify(prev.funds)===JSON.stringify(entry.funds);
+          entry.fundsUpdatedAt=unchanged?(Number(prev.fundsUpdatedAt)||0):Date.now();
         }
         if(entry.strategy||Array.isArray(entry.funds))syncMeta[name]=entry;
       }

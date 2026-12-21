@@ -3716,11 +3716,15 @@
           }
           delete s.accounts[n];
           if (wasSynced) {
+            // 2026-12-21：删除失败不再静默——服务端行删不掉的话 refreshSyncedAccounts
+            // 会把账户拉回（「删掉的账户自动复活」），必须让用户知道。
             providerApi('/api/portfolio/delete', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ account_id: n })
-            }).catch(() => {});
+            }).catch(() => {
+              showToast(`「${n}」的服务端数据删除失败，刷新后可能恢复`, 'warning');
+            });
           }
         });
         selected.clear();

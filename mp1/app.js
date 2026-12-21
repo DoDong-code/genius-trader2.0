@@ -453,8 +453,15 @@ App({
       }
       if (Array.isArray(acc.funds)) {
         entry.funds = acc.funds.map(f => (f && typeof f === 'object') ? Object.assign({}, f) : f);
-        // 2026-12-18：时间戳决胜——provider import 更新 portfolio 表后，早于它的本地快照让位
-        entry.fundsUpdatedAt = Date.now();
+        // 2026-12-21：时间戳决胜致命缺陷修复（与网页端 buildSyncMeta 同构）——此前每次
+        // saveStateToCloud 都无条件盖 fundsUpdatedAt=Date.now()，echo 保存把时间戳盖得比
+        // 服务端 import 的 updated_at 还晚 → 时间戳决胜判「本地更新」→ 第三方新持仓被
+        // 旧快照永久压制（同步显示成功但内容不更新）。改为指纹判定：仅 funds 内容相对
+        // 上次云端快照真实变化（用户清仓/调仓）才盖新时间戳，echo 保持旧时间戳让位给 provider。
+        const prev = base && base[name];
+        const unchanged = prev && Array.isArray(prev.funds) && prev.funds.length === entry.funds.length
+          && JSON.stringify(prev.funds) === JSON.stringify(entry.funds);
+        entry.fundsUpdatedAt = unchanged ? (Number(prev.fundsUpdatedAt) || 0) : Date.now();
       }
       if (entry.strategy || Array.isArray(entry.funds)) {
         meta[name] = Object.assign({}, meta[name] || {}, entry);
@@ -956,11 +963,22 @@ App({
 
   deleteAccount(name) {
     if (!this.globalData.accounts[name]) return false;
+    const target = this.globalData.accounts[name];
+    const isSync = target && (target.accountType === 'sync' || (!target.accountType && target.__source));
     delete this.globalData.accounts[name];
     if (this.globalData.activeAccountName === name) {
       this.globalData.activeAccountName = Object.keys(this.globalData.accounts)[0] || '';
     }
     this.saveState();
+    // 2026-12-21：同步账户删除必须同步删服务端 portfolio 行（对齐网页端行为）——
+    // 此前只删本地内存，服务端行还在，任意一端 refreshSyncedAccounts 都会把账户
+    // 拉回（「删掉的账户一会自动出现」根因之一）。
+    if (isSync && this.globalData.authState === 'logged_in' && typeof http !== 'undefined') {
+      http.post('/api/portfolio/delete', { account_id: name }, { silent: true }).catch(err => {
+        console.warn('[Sync] 删除同步账户服务端行失败（下次同步可能复活）:', name, err);
+        wx.showToast({ title: '账户删除未同步到服务端', icon: 'none' });
+      });
+    }
     return true;
   },
 
