@@ -815,6 +815,14 @@
       persisted[name]=account;
     });
     const syncMeta={};
+    // 2026-12-22：指纹只取稳定字段（code+shares+amount）。此前 JSON.stringify(funds) 把
+    // holdingProfit/holdingRate 等估值易变字段也算进指纹——盘中估值一刷新，echo 保存就被
+    // 误判为「用户编辑」盖新 fundsUpdatedAt（生产实测 2026-12-22：11:40:11 盖戳 > 10:33:58
+    // import → 旧快照 26618.86 份额永久压制 provider 正确值 2.67 → 份额不一致）。
+    // 稳定字段不变 = 非 user 编辑 = 保持旧时间戳让位给服务端 import。
+    const fundsStableKey=fs=>Array.isArray(fs)
+      ?fs.map(f=>`${f&&f.code}|${Number(f&&f.shares)||0}|${Number(f&&f.amount)||0}`).sort().join(';')
+      :'';
     Object.keys(state.accounts).forEach(name=>{
       const account=state.accounts[name];
       if(account&&(account.accountType==='sync'||(!account.accountType&&account.__source))){
@@ -830,12 +838,12 @@
           // 同步回写 echo）都无条件盖 fundsUpdatedAt=Date.now()。实测（生产库 14:33 时间线）：
           // import 写库 updated_at=14:33:33 → 客户端 echo 保存盖 fundsUpdatedAt=14:33:55 →
           // 时间戳决胜判「本地更新」→ refreshSyncedAccounts 把旧快照盖回内存 → 同步 toast
-          // 显示成功但内容永远不更新。改为指纹判定：仅当 funds 内容相对上次落库真实变化
+          // 显示成功但内容永远不更新。改为指纹判定：仅当 funds 稳定字段相对上次落库真实变化
           // （用户清仓/调仓/手动编辑）才盖新时间戳；echo/系统保存保持旧时间戳，让位给
           // 服务端 import 的 updated_at。
           const prev=syncMetaStore[name];
           const unchanged=prev&&Array.isArray(prev.funds)&&prev.funds.length===entry.funds.length
-            &&JSON.stringify(prev.funds)===JSON.stringify(entry.funds);
+            &&fundsStableKey(prev.funds)===fundsStableKey(entry.funds);
           entry.fundsUpdatedAt=unchanged?(Number(prev.fundsUpdatedAt)||0):Date.now();
         }
         if(entry.strategy||Array.isArray(entry.funds))syncMeta[name]=entry;

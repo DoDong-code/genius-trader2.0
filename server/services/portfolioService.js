@@ -179,6 +179,20 @@ async function replaceSyncedAccount(accountName, funds, userId = 0, sourceName =
 }
 
 /**
+ * 2026-12-22：时间戳决胜总根因修复——pg 驱动对 timestamptz 返回 Date 对象，
+ * 此前 String(Date).replace(' ','T') 产出 "TueTDec 22 2026 ..."，Date.parse 必然
+ * NaN → updatedAt 恒为 0 → 客户端/服务端时间戳决胜永远判 syncMeta 胜出，
+ * provider import 永远无法生效（生产实测「份额不一致」总根因）。
+ * 兼容三种形态：Date 对象 / ISO 字符串 / SQLite "YYYY-MM-DD HH:MM:SS" 字符串。
+ */
+function toEpochMs(value) {
+  if (!value) return 0;
+  if (value instanceof Date) return value.getTime() || 0;
+  const parsed = Date.parse(String(value).replace(' ', 'T'));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/**
  * 读取某用户的全部同步账户（Genius Trader 账户结构，供前端展示）
  */
 async function listSyncedAccounts(userId = 0) {
@@ -205,7 +219,8 @@ async function listSyncedAccounts(userId = 0) {
         closedPositions: [],
         // 2026-12-18：账户级服务端更新时间（epoch ms）——与 syncMeta.fundsUpdatedAt 做
         // 时间戳决胜（meta 更新→本地为准；第三方 import 更晚→provider 为准）。
-        updatedAt: row.account_updated_at ? Date.parse(String(row.account_updated_at).replace(' ', 'T')) || 0 : 0
+        // 2026-12-22：toEpochMs 修复 pg Date 对象解析（详见函数注释），此前恒为 0。
+        updatedAt: toEpochMs(row.account_updated_at)
       });
     }
     const account = byAccount.get(accountName);

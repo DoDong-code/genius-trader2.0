@@ -456,11 +456,18 @@ App({
         // 2026-12-21：时间戳决胜致命缺陷修复（与网页端 buildSyncMeta 同构）——此前每次
         // saveStateToCloud 都无条件盖 fundsUpdatedAt=Date.now()，echo 保存把时间戳盖得比
         // 服务端 import 的 updated_at 还晚 → 时间戳决胜判「本地更新」→ 第三方新持仓被
-        // 旧快照永久压制（同步显示成功但内容不更新）。改为指纹判定：仅 funds 内容相对
+        // 旧快照永久压制（同步显示成功但内容不更新）。改为指纹判定：仅 funds 稳定字段相对
         // 上次云端快照真实变化（用户清仓/调仓）才盖新时间戳，echo 保持旧时间戳让位给 provider。
+        // 2026-12-22：指纹只取稳定字段（code+shares+amount）——JSON.stringify 把
+        // holdingProfit/holdingRate 等估值易变字段也算进去，盘中估值一刷新 echo 就被误判为
+        // 用户编辑盖新戳（生产实测：11:40:11 盖戳 > 10:33:58 import → 旧份额压制 provider
+        // 正确值 → 份额不一致）。稳定字段不变 = 非 user 编辑 = 保持旧时间戳。
+        const stableKey = fs => Array.isArray(fs)
+          ? fs.map(f => `${f && f.code}|${Number(f && f.shares) || 0}|${Number(f && f.amount) || 0}`).sort().join(';')
+          : '';
         const prev = base && base[name];
         const unchanged = prev && Array.isArray(prev.funds) && prev.funds.length === entry.funds.length
-          && JSON.stringify(prev.funds) === JSON.stringify(entry.funds);
+          && stableKey(prev.funds) === stableKey(entry.funds);
         entry.fundsUpdatedAt = unchanged ? (Number(prev.fundsUpdatedAt) || 0) : Date.now();
       }
       if (entry.strategy || Array.isArray(entry.funds)) {
