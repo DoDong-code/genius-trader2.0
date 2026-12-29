@@ -1657,7 +1657,16 @@
         // loadUserAccounts 同一规则，保证本地 UI 与导出 JSON / AI 分析一致）。
         // 2026-12-18（时间戳决胜）：本地快照早于第三方最近一次 import（acc.updatedAt）时
         // 让位给 provider 最新持仓——点「同步」能看到第三方新买入/新清仓的基金。
-        if (meta && Array.isArray(meta.funds) && (Number(meta.fundsUpdatedAt) || 0) >= (Number(acc.updatedAt) || 0)) {
+        // 2026-12-29（echo 误压制修复）：仅当 meta.funds 稳定指纹（code|shares）与服务端
+        // 不同（真实本地编辑）才覆盖。echo 快照（指纹一致）让位给服务端最新数据——此前
+        // 12-25 echo 快照压制到 12-29，持仓金额不随净值涨跌更新（与支付宝差异大根因）。
+        const fundsStableKey = fs => Array.isArray(fs)
+          ? fs.map(f => `${f && f.code}|${Number(f && f.shares) || 0}`).sort().join(';')
+          : '';
+        if (meta && Array.isArray(meta.funds)
+          && (Number(meta.fundsUpdatedAt) || 0) >= (Number(acc.updatedAt) || 0)
+          && Array.isArray(acc.funds)
+          && fundsStableKey(meta.funds) !== fundsStableKey(acc.funds)) {
           acc.funds = meta.funds.map(f => (f && typeof f === 'object') ? Object.assign({}, f) : f);
         }
         // Preserve children array if it exists in memory

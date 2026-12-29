@@ -37,7 +37,9 @@ async function loadUserAccounts(userId) {
   }
   const synced = await listSyncedAccounts(userId);
   const savedAccounts = (state && state.accounts) || {};
-  synced.forEach(acc => {
+  // 2026-12-29：forEach 改 for..of——meta 覆盖路径的净值重算是异步的，
+  // await 不能出现在同步回调里（forEach 回调非 async，await 直接语法错误）。
+  for (const acc of synced) {
     const saved = savedAccounts[acc.name] || null;
     // 2026-11-20：策略优先级对调（B 场景根因修复）—— syncMeta（Web 与 mp1 双端约定的
     // 「策略仓库唯一出口」）优先于 user_data.accounts[该账户].strategy（legacy mp1 整包形态）。
@@ -58,16 +60,39 @@ async function loadUserAccounts(userId) {
     // （updatedAt），一律让位给 provider 最新持仓——修复「第三方同步了新持仓但导出
     // JSON/UI 仍是本地旧快照」的压制问题；本地在 import 之后的编辑（fundsUpdatedAt 更新）
     // 仍然本地为准。legacy 无时间戳视为 0 → provider 优先，防止旧快照永久压制。
+    // 2026-12-29（echo 误压制修复）：meta.funds 仅当「稳定指纹（code|shares）与服务端不同」
+    // 才视为本地真实编辑并覆盖。此前只比时间戳：mp1/Web 每次保存都会把内存 funds（与服务端
+    // 同源的 echo）写进 syncMeta，fundsUpdatedAt 始终 >= 服务端 import 的 updated_at（指纹
+    // 机制只保证 echo 不刷新时间戳，不阻止旧 echo 覆盖服务端），导致服务端最新持仓被冻结
+    // 快照永久压制（本例：12-25 快照压制到 12-29，持仓金额与支付宝差异持续放大）。
+    // 指纹一致 = echo = 非编辑 → 使用服务端最新 funds（已按最新净值重算市值）。
+    // 指纹不同 = 用户清仓/调仓 → 本地为准（保持 2026-12-17 语义）。
     const metaEntry = (state && state.syncMeta && state.syncMeta[acc.name]) || null;
     const metaFundsRaw = (metaEntry && Array.isArray(metaEntry.funds)) ? metaEntry.funds : null;
     const metaFundsTs = (metaEntry && Number(metaEntry.fundsUpdatedAt)) || 0;
     const serverTs = Number(acc.updatedAt) || 0;
-    const metaFunds = (metaFundsRaw && metaFundsTs >= serverTs) ? metaFundsRaw : null;
+    const fundsStableKey = fs => Array.isArray(fs)
+      ? fs.map(f => `${f && f.code}|${Number(f && f.shares) || 0}`).sort().join(';')
+      : '';
+    const isRealLocalEdit = metaFundsRaw !== null
+      && metaFundsTs >= serverTs
+      && fundsStableKey(metaFundsRaw) !== fundsStableKey(acc.funds);
+    const metaFunds = isRealLocalEdit ? metaFundsRaw : null;
+    const chosenFunds = metaFunds
+      ? metaFunds.map(f => (f && typeof f === 'object') ? Object.assign({}, f) : f)
+      : (Array.isArray(acc.funds) ? acc.funds : []);
+    // meta 覆盖路径无条件按最新确认净值重算市值（snapshotTs=0 → 不做快照日比较）：
+    // fundsUpdatedAt 是保存时刻、不代表净值日期，meta 里的金额通常还是更旧净值下的冻结值。
+    // 同步账户的份额才是用户意图，市值本应 = 份额 × 最新确认净值（与支付宝口径一致）。
+    if (metaFunds) {
+      try {
+        const { refreshFundAmountsFromNav } = require('./portfolioService');
+        await refreshFundAmountsFromNav(chosenFunds, 0);
+      } catch (e) { /* 重算失败保留 meta 快照值 */ }
+    }
     const merged = {
       ...acc,
-      funds: metaFunds
-        ? metaFunds.map(f => (f && typeof f === 'object') ? Object.assign({}, f) : f)
-        : (Array.isArray(acc.funds) ? acc.funds : []),
+      funds: chosenFunds,
       strategy: metaStrategy
         ? metaStrategy.slice()
         : (Array.isArray(saved && saved.strategy) ? saved.strategy.slice()
@@ -79,7 +104,7 @@ async function loadUserAccounts(userId) {
     if (saved && Number.isFinite(Number(saved.targetRecovery))) merged.targetRecovery = Number(saved.targetRecovery);
     if (saved && Number.isFinite(Number(saved.maxFunds))) merged.maxFunds = Number(saved.maxFunds);
     accounts.push({ ...merged, source: 'sync' });
-  });
+  }
   return accounts;
 }
 

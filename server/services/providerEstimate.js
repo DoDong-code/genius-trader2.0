@@ -27,7 +27,11 @@ const ESTIMATE_CACHE_MAX = 2000; // P3.3: hard cap on fund codes kept in memory
 // 这里给批量预拉取一个更短的整体上限：超时即 reject，调用方 .catch 吞掉后走本地引擎兜底
 // （灰「估值」），不再无限等待第三方。这是修复真实 hang，不是用 timeout 掩盖——底层
 // provider 的 30s 超时仍在，本护栏只是让「慢/挂」的第三方不再阻塞用户请求。
-const BULK_FETCH_TIMEOUT_MS = 8000;
+// 2026-12-29：8s → 15s。养基宝预拉取 = fetchAccounts + 逐账户 _fetchRawHoldings（串行），
+// 8s 根本跑不完（生产日志 06:36-06:38 全部 "bulk pre-fetch failed: aborted"）→ 预拉取
+// 从未成功 → 缓存永远空 → 每只基金都退化成单基金请求（8s 超时风暴，ext 队列堆到 27，
+// RSS 冲上 400MB+）。15s 让预拉取能真正完成，后续请求大量变 cache-hit。
+const BULK_FETCH_TIMEOUT_MS = 15000;
 
 // ─── 2026-12-18 熔断器：第三方持续失败时停止风暴（内存/并发闸门/日志全被它拖垮）───
 // key = `${source}|${userId}` → { fails, until }。
@@ -278,13 +282,17 @@ async function preFetchAllProviderEstimates(sourceName, userId, signal) {
 }
 
 // 给批量预拉取加整体超时护栏，避免第三方慢/挂时请求无限期挂起（见 BULK_FETCH_TIMEOUT_MS 说明）
+// 2026-12-29：race 胜出后必须 clearTimeout，否则每个等待者的 15s 定时器都会空转到期。
 function withBulkTimeout(promise, cacheKey) {
+  let timer;
   return Promise.race([
     promise,
-    new Promise((_, reject) => setTimeout(() => {
-      reject(new Error('bulk-fetch-timeout:' + cacheKey));
-    }, BULK_FETCH_TIMEOUT_MS))
-  ]);
+    new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error('bulk-fetch-timeout:' + cacheKey));
+      }, BULK_FETCH_TIMEOUT_MS);
+    })
+  ]).finally(() => clearTimeout(timer));
 }
 
 // 采用 Promise 共享机制，防止并发请求时重复调用批量接口
@@ -379,19 +387,20 @@ async function fetchProviderEstimate(code, amount, options = {}) {
   // 2. 后台预热其余基金缓存（Promise 合并 + 整体超时护栏），不阻塞当前基金的估值返回——
   // 避免「等全量持仓批量拉完」才轮到当前基金，也避免一个源慢拖住另一个源。
   // 当前基金的实际估值由下方单基金请求兜底层按「先到先得」返回，批量预拉取仅用于暖其它基金缓存。
-  // 2026-12-18：熔断器开着 → 跳过该源的 bulk 预拉取；失败计入熔断。
+  // 2026-12-29（熔断器污染修复）：预拉取失败/超时不再计入熔断器——它是纯后台缓存预热，
+  // 不是用户请求。此前每个 cache-miss 请求都会挂到共享 bulk promise 上，bulk 一旦 8s
+  // 超时，所有等待者各自记一次熔断失败（生产实测 user=1 连续失败从 3 飙到 33），把刚刚
+  // 单基金请求还成功的健康源（yangjibao ok=true×7）也掐死 5 分钟 → 估值全灰、全部退化
+  // 成本地引擎兜底 → 外部请求风暴 → RSS 冲高。单基金请求有自己的熔断记账
+  // （tryProviderEstimate 内），bulk 只记日志。
   targetSources.forEach(src => {
     if (breakerOpen(src, userId)) {
       logSkipOnce(src, userId, 'breaker-open');
       return;
     }
-    getBulkFetchPromise(src, userId).then(
-      () => breakerRecordSuccess(src, userId),
-      e => {
-        console.warn(`[estimate][bulk-fail] source=${src} user=${userId} err=${e && e.message}`);
-        breakerRecordFailure(src, userId, e);
-      }
-    );
+    getBulkFetchPromise(src, userId).catch(e => {
+      console.warn(`[estimate][bulk-fail] source=${src} user=${userId} err=${e && e.message}`);
+    });
   });
 
   // 3. 批量预拉取后再次查缓存（大概率已填充）

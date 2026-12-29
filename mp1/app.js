@@ -669,7 +669,16 @@ App({
         // 服务端 portfolio 表快照还原（与网页端 refreshSyncedAccounts 同一规则）。
         // 2026-12-18（时间戳决胜）：本地快照早于第三方最近一次 import（acc.updatedAt）时
         // 让位给 provider 最新持仓——点「同步」能看到第三方新买入/新清仓的基金。
-        if (cloudMeta && Array.isArray(cloudMeta.funds) && (Number(cloudMeta.fundsUpdatedAt) || 0) >= (Number(acc.updatedAt) || 0)) {
+        // 2026-12-29（echo 误压制修复，与网页端同构）：仅当 cloudMeta.funds 稳定指纹
+        // （code|shares）与服务端不同（真实本地编辑）才覆盖；echo 快照让位给服务端最新
+        // 数据（服务端已按最新净值重算市值），修复持仓金额冻结不随涨跌更新。
+        const fundsStableKey = fs => Array.isArray(fs)
+          ? fs.map(f => `${f && f.code}|${Number(f && f.shares) || 0}`).sort().join(';')
+          : '';
+        if (cloudMeta && Array.isArray(cloudMeta.funds)
+          && (Number(cloudMeta.fundsUpdatedAt) || 0) >= (Number(acc.updatedAt) || 0)
+          && Array.isArray(acc.funds)
+          && fundsStableKey(cloudMeta.funds) !== fundsStableKey(acc.funds)) {
           acc.funds = cloudMeta.funds.map(f => (f && typeof f === 'object') ? Object.assign({}, f) : f);
         }
         

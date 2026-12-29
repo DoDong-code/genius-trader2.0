@@ -193,6 +193,66 @@ function toEpochMs(value) {
 }
 
 /**
+ * 2026-12-29：持仓金额随最新净值重算（「与支付宝持仓金额差异大」根因修复）。
+ * 此前 amount = 第三方 import 时点的市值快照（本例 12-25），此后净值涨跌只体现在
+ * today/估值列，amount 永不更新 → 几天不点同步就与支付宝显示的市值越差越大。
+ * 规则（保守，只在能确认快照过旧时重算）：
+ *   - 仅当该基金 fund_nav 最新日期「晚于」快照日期（snapshotTs 的自然日）时，
+ *     amount = shares × 最新确认净值，holdingProfit/holdingRate 同步重算；
+ *   - fund_nav 缺失 / 净值无效 / shares<=0 / 净值日期不晚于快照日 → 保持原值不动。
+ * 兼容 meta.funds 覆盖路径（portfolioAnalysisService.loadUserAccounts）：
+ *   meta 快照用 fundsUpdatedAt 作为 snapshotTs。
+ */
+async function refreshFundAmountsFromNav(funds, snapshotTs = 0) {
+  if (!Array.isArray(funds) || !funds.length) return funds;
+  // 快照日按上海时区取自然日（与 fund_nav 日期口径一致；UTC toISOString 会错切一天）
+  const snapshotDate = snapshotTs > 0
+    ? require('./marketService').shanghaiDateString(snapshotTs)
+    : null;
+  const codes = [...new Set(funds.map(f => String(f && f.code)).filter(Boolean))];
+  if (!codes.length) return funds;
+  const placeholders = codes.map(() => '?').join(',');
+  // 跨库兼容（PG/SQLite）：不用 DISTINCT ON，按 date DESC 取每只基金第一行
+  const navRows = await all(
+    `SELECT fund_code, date, nav FROM fund_nav
+     WHERE fund_code IN (${placeholders}) ORDER BY fund_code, date DESC`,
+    codes
+  );
+  const navByCode = new Map();
+  navRows.forEach(r => {
+    const code = String(r.fund_code);
+    if (!navByCode.has(code)) navByCode.set(code, { date: String(r.date), nav: Number(r.nav) });
+  });
+  for (const f of funds) {
+    if (!f || typeof f !== 'object') continue;
+    const shares = Number(f.shares) || 0;
+    const nav = navByCode.get(String(f.code));
+    if (!nav || !(nav.nav > 0) || shares <= 0) continue;
+    if (snapshotDate && !(String(nav.date) > snapshotDate)) continue; // 快照已含该净值，不重算
+    const newAmount = Math.round(shares * nav.nav * 100) / 100;
+    const oldAmount = Number(f.amount) || 0;
+    const oldProfitRaw = (f.holdingProfit !== undefined && f.holdingProfit !== null) ? Number(f.holdingProfit) : NaN;
+    // 成本确定顺序：显式 f.cost → 金额-盈亏反推（meta 快照通常不带 cost）
+    let cost = Number(f.cost) || 0;
+    const profitKnown = Number.isFinite(oldProfitRaw);
+    if (!(cost > 0) && profitKnown && oldAmount > 0) cost = oldAmount - oldProfitRaw;
+    if (!(cost > 0)) {
+      // 成本未知：只更新金额，盈亏按市值差额平移，收益率保持原值
+      f.amount = newAmount;
+      if (profitKnown) f.holdingProfit = Math.round((oldProfitRaw + newAmount - oldAmount) * 100) / 100;
+      continue;
+    }
+    const holdingProfit = Math.round((newAmount - cost) * 100) / 100;
+    const holdingRate = holdingProfit / cost;
+    f.amount = newAmount;
+    f.holdingProfit = holdingProfit;
+    f.holdingRate = holdingRate;
+    f.hold = holdingRate;
+  }
+  return funds;
+}
+
+/**
  * 读取某用户的全部同步账户（Genius Trader 账户结构，供前端展示）
  */
 async function listSyncedAccounts(userId = 0) {
@@ -236,6 +296,8 @@ async function listSyncedAccounts(userId = 0) {
       name: String(row.fund_name || row.fund_code),
       category: String(row.category || '基金'),
       amount,
+      // 2026-12-29：补原始成本字段（此前只有 costNav），供净值重算与 enrichFund 成本口径使用
+      cost,
       holdingProfit,
       holdingRate,
       hold: holdingRate,
@@ -247,7 +309,16 @@ async function listSyncedAccounts(userId = 0) {
       holdings: []
     });
   });
-  return [...byAccount.values()];
+  // 2026-12-29：返回前按最新确认净值重算市值快照（快照过旧的基金），与支付宝口径对齐
+  const accounts = [...byAccount.values()];
+  for (const account of accounts) {
+    try {
+      await refreshFundAmountsFromNav(account.funds, account.updatedAt);
+    } catch (e) {
+      console.warn(`[portfolio] refreshFundAmountsFromNav 账户=${account.name} 失败（保留快照值）:`, e && e.message);
+    }
+  }
+  return accounts;
 }
 
 /**
@@ -332,6 +403,7 @@ async function markSyncedAccountConverted(accountName, userId = 0) {
 module.exports = {
   replaceSyncedAccount,
   listSyncedAccounts,
+  refreshFundAmountsFromNav,
   clearSyncedAccount,
   filterTombstonedAccounts,
   listDeletedSyncAccounts,

@@ -19,6 +19,29 @@ const { fetchWithTimeout } = require('../utils/httpClient');
 // 进程内并发锁：fund_code -> Promise（同一基金并发请求共享同一次获取）
 const inFlight = new Map();
 
+// 2026-12-29 负结果节流：同一 code+expected 拉取失败（两个源都没拿到）后，
+// 120s 内不再重复外呼。此前每来一个请求就重新打 Yahoo+Eastmoney（生产实测
+// 014002 2026-12-28 三分钟内 miss×3、每次双源并发），数据源没有时纯属空转，
+// 白占并发闸门并推高 RSS。
+const NAV_FETCH_NEGATIVE_TTL_MS = 120 * 1000;
+const lastFailedFetch = new Map(); // `${fundCode}|${expected}` -> timestamp
+function navFetchRecentlyFailed(fundCode, expected) {
+  const key = `${fundCode}|${expected}`;
+  const last = lastFailedFetch.get(key) || 0;
+  return last > 0 && (Date.now() - last) < NAV_FETCH_NEGATIVE_TTL_MS;
+}
+function markNavFetchFailed(fundCode, expected) {
+  const key = `${fundCode}|${expected}`;
+  lastFailedFetch.set(key, Date.now());
+  // 防 Map 无界增长：只在超过 500 键时清理过期项
+  if (lastFailedFetch.size > 500) {
+    const now = Date.now();
+    for (const [k, ts] of lastFailedFetch) {
+      if (now - ts >= NAV_FETCH_NEGATIVE_TTL_MS) lastFailedFetch.delete(k);
+    }
+  }
+}
+
 // P3.3: global concurrency limit for EXTERNAL NAV source fetches.
 // Without this, when an account of N funds is loaded against a cold cache, each
 // fund's ensureTodayNav fires up to 4 external requests (provider bulk, Yahoo,
@@ -108,6 +131,10 @@ async function ensureTodayNav(fundCode, options = {}) {
 
   // ③ 并发锁：同一基金同时只有一个获取请求
   if (inFlight.has(fundCode)) return inFlight.get(fundCode);
+  // ③' 负结果节流：近期双源都失败过 → 短窗内直接如实返回 unavailable，不重复外呼
+  if (navFetchRecentlyFailed(fundCode, expected)) {
+    return { date: expected, nav: null, source: null, fromCache: false, cached: false, reason: 'provider-unavailable' };
+  }
   const promise = (async () => {
     // 正式净值（fund_nav）只从「权威已确认净值源」取：Yahoo Finance / 天天基金(Eastmoney)。
     // 注意：小倍养基 / 养基宝 在此故意不纳入 —— 它们在盘中返回的是「估值」而非「确认净值」，
@@ -247,6 +274,7 @@ async function ensureTodayNav(fundCode, options = {}) {
     });
 
     if (result) {
+      lastFailedFetch.delete(`${fundCode}|${expected}`);
       const accNav = result.accNav || result.nav;
       await dbAsync.run(
         `INSERT INTO fund_nav (fund_code, date, nav, acc_nav, source, fetched_at)
@@ -270,7 +298,9 @@ async function ensureTodayNav(fundCode, options = {}) {
   })();
   inFlight.set(fundCode, promise);
   try {
-    return await promise;
+    const res = await promise;
+    if (!res || !res.cached) markNavFetchFailed(fundCode, expected);
+    return res;
   } finally {
     inFlight.delete(fundCode);
   }
